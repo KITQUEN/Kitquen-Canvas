@@ -1,0 +1,43 @@
+appId: com.kitquen.canvas
+productName: Kitquen Canvas
+artifactName: Kitquen-Canvas-Setup-${version}-${arch}.${ext}
+electronDist: node_modules/electron/dist
+npmRebuild: false
+asar: true
+asarUnpack:
+  - node_modules/node-pty/**/*
+files:
+  - out/main/**/*
+  - out/preload/**/*
+  - out/renderer/**/*
+  - resources/icon.png
+  - "!node_modules/node-pty/prebuilds/{darwin-*,win32-arm64}/**/*"
+extraResources:
+  - from: LICENSE
+    to: licenses/Canvas-LICENSE.txt
+  - from: THIRD_PARTY_NOTICES.md
+    to: licenses/THIRD_PARTY_NOTICES.md
+  - from: out/helpers/CanvasDesktop.exe
+    to: helpers/CanvasDesktop.exe
+  - from: resources/catalog
+    to: catalog
+win:
+  icon: resources/icon.ico
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Kitquen Canvas
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+  installerIcon: resources/icon.ico
+  uninstallerIcon: resources/icon.ico
+  installerLanguages: [pl_PL, en_US]
+  multiLanguageInstaller: true
+  displayLanguageSelector: true

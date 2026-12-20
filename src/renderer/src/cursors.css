@@ -1,0 +1,32 @@
+/* Cursor tokens. body.cursor-kitquen swaps them for the KITQUEN cursor set (generated PNGs, 1x/1.5x/2x). */
+:root {
+  --cur-default: default;
+  --cur-pointer: pointer;
+  --cur-text: text;
+  --cur-grab: grab;
+  --cur-grabbing: grabbing;
+  --cur-ew: ew-resize;
+  --cur-ns: ns-resize;
+  --cur-nwse: nwse-resize;
+  --cur-nesw: nesw-resize;
+  --cur-crosshair: crosshair;
+}
+body {
+  cursor: var(--cur-default);
+}
+button,
+a,
+[role='button'],
+[role='option'],
+[role='tab'],
+select,
+summary,
+label[for] {
+  cursor: var(--cur-pointer);
+}
+input,
+textarea,
+[contenteditable='true'],
+.selectable-text {
+  cursor: var(--cur-text);
+}
