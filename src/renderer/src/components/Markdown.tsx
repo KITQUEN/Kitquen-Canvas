@@ -12,6 +12,16 @@ function wikify(src: string): string {
   })
 }
 
+export async function openPreview(href:string){
+  const st=useStore.getState()
+  try{
+    const url=await window.kq.invoke<string>('browser:preview',href)
+    if(st.project?.id!==useStore.getState().project?.id)return
+    useStore.setState({view:'canvas',focus:null})
+    window.dispatchEvent(new CustomEvent('kq:open-browser',{detail:{url}}))
+  }catch(e){st.toast('Cannot open HTML preview: '+String(e).split('Error: ').pop(),'error')}
+}
+
 export const Markdown = memo(function Markdown({
   text,
   onWikiLink,
@@ -83,6 +93,10 @@ export const Markdown = memo(function Markdown({
                 href={href}
                 onClick={(e) => {
                   e.preventDefault()
+                  if(href && !/^(?:https?:|\/\/)/i.test(href) && /\.html?(?:[?#]|$)/i.test(href)){
+                    void openPreview(href)
+                    return
+                  }
                   if (href) onLink ? onLink(href) : /^https?:/i.test(href) && void window.kq.invoke('shell:open-external', href)
                 }}
               >

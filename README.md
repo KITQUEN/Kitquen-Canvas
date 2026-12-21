@@ -2,9 +2,11 @@
 
 A desktop workspace for agent sessions, notes, terminals and browser cards. Built with Electron, React and TypeScript for Windows x64.
 
-**0.1.12 · Windows x64 · Source release** — [Build locally](#development) · [Apache 2.0](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Prywatność](docs/PRIVACY-PL.md) · [Warunki](docs/TERMS-PL.md)
+**0.1.23 · Windows x64 · [Download installer](https://github.com/KITQUEN/Kitquen-Canvas/releases/download/v0.1.23/Kitquen-Canvas-Setup-0.1.23-x64.exe)** — [Build locally](#development) · [Apache 2.0](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Prywatność](docs/PRIVACY-PL.md) · [Warunki](docs/TERMS-PL.md)
 
 Canvas can run programs and edit files with your Windows account. Start with a test folder and manual approval. Check [security and permission limits](SECURITY.md) before connecting agents.
+
+**Availability of Flow** — Kitquen Flow is a separate voice studio currently in private development. Its source code, models and features are excluded from this public release.
 
 ## Getting started
 
@@ -42,3 +44,29 @@ Use Node.js 24 and npm on Windows x64 with the .NET Framework 4.x C# compiler fo
 
 Build an installer with `npm run dist`. The output is in `dist/`. The build command does not publish releases.
 
+
+### Canvas 0.1.13
+
+Double-click an MP3 or MP4 in the project explorer to open the built-in player. Select any part of a reply and press Ctrl+C or right-click to copy. Type `@` for agents, app connections, files and notes, or `$` for skills and available tools. Use arrows, Enter or Tab, and Escape.
+
+Connect an Agent Room output to a note, browser or terminal input. All current and future members can request use during room turns until you remove the edge. For Web or Screen, choose a member next to the model selector. A shared response may be visible to other room members.
+
+Grok uses the xAI Responses API. Enter an API key in Providers or configure XAI_API_KEY. Usage may incur charges. The client sends up to 16 previous messages and the current prompt with selected context. It requests store=false. Native MCP is unavailable for Grok.
+
+For browser sign-in, choose + on a compatible remote MCP catalog entry. Requires Node and npx. The provider may require a key or additional registration instead. GitHub sign-in is built in. Developers can override KITQUEN_GITHUB_CLIENT_ID. No client secret is needed. Disconnecting removes the local grant. Revoke authorization separately on GitHub.
+
+### Canvas 0.1.14
+
+Agents in a chat or Agent Room can request a search, a web page or a single screen observation. Web requests follow project approval settings. If no target is already shared, a screen read requires you to choose a window or monitor. This selection is single-use and does not allow input. The separate Screen button can still grant ongoing access. A request expires after three minutes.
+
+### Canvas 0.1.15
+
+Click a local HTML link in chat or use Run HTML on a file card. The isolated browser preview loads local web assets inside the project. Network requests are blocked in this preview. For sites requiring a server or external libraries use the normal browser card with a local development server.
+
+Closing the window hides Canvas in the system tray by default. Choose Settings → Background to quit on close, or right-click the tray icon and select Quit Kitquen Canvas. Agents, scheduled checks and the pinned island stay active while hidden.
+
+### Canvas 0.1.17
+
+In Marketplace → MCP, choose GitHub → Sign in with GitHub. Canvas includes a public GitHub Device Flow client ID. Each user approves access in their own browser. The device code is short-lived. Public repositories use public_repo. Opting into private repositories requests repo. Revoke the grant on GitHub to invalidate the authorization. Forgetting the OAuth sign-in only clears the local copy. Enable the server for selected agents after login.
+
+Remote catalog entries and compatible custom HTTPS servers support browser authentication via npx mcp-remote. Depending on the server, client registration, admin approval or an API key may still be required.

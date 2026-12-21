@@ -2,7 +2,7 @@
 // Every agent message in a room is the actual reply of a real session (sessions.send + its completion event);
 // the orchestrator only decides who receives what next, according to the room's mode and limits.
 import { roomHandles, roomProviders, planChats, type RoomAdditions } from '@shared/room-members'
-import type { ProjectState } from '@shared/types'
+import type { SendOptions, ProjectState } from '@shared/types'
 import { splitAssignments, type RoomWork } from './agents/room-work'
 import { watch, type FSWatcher } from 'node:fs'
 import { randomUUID } from 'node:crypto'
@@ -14,6 +14,7 @@ import { dataDir, writeJson } from './store'
 import { sessions, type TurnComplete } from './agents/sessions'
 
 interface Job {
+  context?:Partial<SendOptions>
   to: string // session id
   from: string // 'user' | session id
   text: string
@@ -365,17 +366,21 @@ function isLoop(room: Room, from: string, text: string, convStart: number): bool
 
 const convStart = new Map<string, number>() // room id -> index of the user message that started the conversation
 
-export function postToRoom(id: string, text: string): void {
+export function postToRoom(id: string, text: string, context?:Partial<SendOptions> & {recipient?:string}): void {
   const room = getRoom(id)
   const t = text.trim()
   if (!t) return
   if (!room.members.length) throw new Error('Add at least one agent to the room first.')
+  const addressed=firstTargets(room,t)
+  const targets=context?.recipient?[context.recipient]:addressed
+  if(!targets.length || targets.some(id=>!room.members.some(m=>m.sessionId===id)))throw Error('Choose a room member.')
+  if(context?.useScreen && targets.length!==1)throw Error('Share a screen with one agent at a time.')
   if (room.status === 'running' || room.status === 'paused') {
     // The user joins the ongoing conversation: deliver to the agents they mention (or the leader / everyone).
     const msg = addMessage(room, { from: 'user', fromName: 'You', to: [], text: t, round: room.round, kind: 'user' })
-    const targets = firstTargets(room, t)
+
     msg.to = targets
-    for (const to of targets) enqueue(room, { to, from: 'user', text: t, round: room.round || 1 })
+    for (const to of targets) enqueue(room, { context,to, from: 'user', text: t, round: room.round || 1 })
     publish(room)
     pump(room)
     return
@@ -389,10 +394,10 @@ export function postToRoom(id: string, text: string): void {
   convStart.set(room.id, room.messages.length)
   if (!seen.has(room.id)) seen.set(room.id, new Map())
   const msg = addMessage(room, { from: 'user', fromName: 'You', to: [], text: t, round: 1, kind: 'user' })
-  const targets = firstTargets(room, t)
+
   msg.to = targets
-  if (room.mode === 'debate') enqueue(room, { to: targets[0], from: 'user', text: t, round: 1 })
-  else for (const to of targets) enqueue(room, { to, from: 'user', text: t, round: 1 })
+  if (room.mode === 'debate') enqueue(room, { context,to: targets[0], from: 'user', text: t, round: 1 })
+  else for (const to of targets) enqueue(room, { context,to, from: 'user', text: t, round: 1 })
   publish(room)
   pump(room)
 }
@@ -413,7 +418,7 @@ function enqueue(room: Room, job: Job): void {
   if (!room.members.some((m) => m.sessionId === job.to)) return
   const q = queues.get(room.id) ?? []
   // The same agent receiving several messages at once gets them as one turn.
-  const same = q.find((j) => j.to === job.to)
+  const same = q.find((j) => j.to === job.to && !j.context && !job.context)
   if (same) same.text += `\n\n--- Also from ${job.from === 'user' ? 'the user' : nameOf(room, job.from)} ---\n${job.text}`
   else q.push(job)
   queues.set(room.id, q)
@@ -448,16 +453,16 @@ function pump(room: Room): void {
   maybeFinish(room)
 }
 
-function waitTurn(sessionId: string, text: string, work?:RoomWork): Promise<TurnComplete> {
+function waitTurn(sessionId: string, text: string, roomId:string, context?:Partial<SendOptions>, work?:RoomWork): Promise<TurnComplete> {
   return new Promise((resolve, reject) => {
     const on = (ev: TurnComplete): void => {
-      if (ev.sessionId !== sessionId || ev.chain[0]!=='room') return
+      if (ev.sessionId !== sessionId || ev.chain[0]!=='room' || ev.chain[1]!==roomId) return
       sessions.off('turn-complete', on)
       resolve(ev)
     }
     sessions.on('turn-complete', on)
     // 'room' in the chain keeps canvas auto-connections from also firing on room turns.
-    sessions.send(sessionId, { text }, ['room'],0,text,work).catch((e) => {
+    sessions.send(sessionId, { ...context,text }, ['room',roomId],0,context?.text??text,work).catch((e) => {
       sessions.off('turn-complete', on)
       reject(e)
     })
@@ -487,7 +492,7 @@ async function runJob(room: Room, job: Job): Promise<void> {
         watcher.on('error',()=>watcher?.close())
       } catch { /* Canvas writes still have direct confirmation. */ }
     }
-    ev = await waitTurn(job.to, prompt,work)
+    ev = await waitTurn(job.to, prompt,room.id,job.context,work)
   } catch (e) {
     failure=String(e)
     system(room, `${nameOf(room, job.to)} could not take the message: ${String((e as Error).message ?? e)}`, 'error')

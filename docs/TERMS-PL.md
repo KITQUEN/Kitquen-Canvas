@@ -1,4 +1,4 @@
-# Kitquen Canvas 0.1.12 — zasady korzystania
+# Kitquen Canvas 0.1.16 — zasady korzystania
 
 ## Kod i licencja
 
@@ -8,7 +8,7 @@ Nazwy, znaki usług, logotypy oraz zależności zewnętrzne opisano w [informacj
 
 ## Uruchomienie i koszty
 
-Projekt jest przeznaczony dla Windows x64. Instrukcja kompilacji znajduje się w [README](../README.md#development). Canvas 0.1.12 nie wymaga konta Canvas ani opłaty na rzecz projektu. Dostawcy AI, serwerów MCP, API i innych narzędzi mogą wymagać konta i naliczać opłaty, również za sprawdzenia cykliczne i pracę wielu agentów. Sprawdź ich warunki oraz limity przed uruchomieniem.
+Projekt jest przeznaczony dla Windows x64. Instrukcja kompilacji znajduje się w [README](../README.md#development). Canvas 0.1.16 nie wymaga konta Canvas ani opłaty na rzecz projektu. Dostawcy AI, serwerów MCP, API i innych narzędzi mogą wymagać konta i naliczać opłaty, również za sprawdzenia cykliczne i pracę wielu agentów. Sprawdź ich warunki oraz limity przed uruchomieniem.
 
 ## Dostęp i odpowiedzialne korzystanie
 

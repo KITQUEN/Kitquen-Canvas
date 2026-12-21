@@ -316,7 +316,7 @@
     "id": "github",
     "name": "GitHub",
     "author": "GitHub",
-    "description": "Remote GitHub MCP server: issues, pull requests and repository search. Needs a personal access token.",
+    "description": "Remote GitHub MCP server: issues, pull requests and repository search. Sign in with GitHub OAuth or use a personal access token.",
     "icon": "server",
     "source": "catalog",
     "transport": "http",

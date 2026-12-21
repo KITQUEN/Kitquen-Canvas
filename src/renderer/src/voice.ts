@@ -51,12 +51,14 @@ export interface Recording {
   level(): number // 0..1, for the live meter
 }
 
-export async function startRecording(): Promise<Recording> {
+export async function startRecording(sampleRate=16000): Promise<Recording> {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } })
+  let context:AudioContext|undefined
+  try {
   const rec = new MediaRecorder(stream)
   const chunks: Blob[] = []
   rec.ondataavailable = (e) => e.data.size && chunks.push(e.data)
-  const meterCtx = new AudioContext()
+  const meterCtx = context = new AudioContext()
   const analyser = meterCtx.createAnalyser()
   analyser.fftSize = 512
   meterCtx.createMediaStreamSource(stream).connect(analyser)
@@ -82,7 +84,7 @@ export async function startRecording(): Promise<Recording> {
       if (rec.state !== 'inactive') rec.stop()
       const blob = await done
       release()
-      const ctx = new AudioContext({ sampleRate: 16000 }) // decodeAudioData resamples to 16 kHz
+      const ctx = new AudioContext({ sampleRate })
       try {
         const audio = await ctx.decodeAudioData(await blob.arrayBuffer())
         const mono = new Float32Array(audio.length)
@@ -96,6 +98,7 @@ export async function startRecording(): Promise<Recording> {
       }
     }
   }
+  } catch(e){stream.getTracks().forEach(t=>t.stop());void context?.close();throw e}
 }
 
 // Live download / install state of all voice models.

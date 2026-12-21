@@ -93,7 +93,7 @@ export interface Note {
 
 // ---------------- Providers / agents ----------------
 
-export type ProviderId = 'claude' | 'codex' | 'antigravity' | 'gemini' | 'ollama'
+export type ProviderId = 'claude' | 'codex' | 'antigravity' | 'gemini' | 'grok' | 'ollama'
 
 export interface ProviderStatus {
   id: ProviderId
@@ -197,6 +197,17 @@ export interface ImageAttachment {
   file: string // basename inside attachments/, served to the UI as kqimg://a/<file>
 }
 
+export interface AccessRequest {
+  id:string
+  kind:'web'|'screen'
+  agent:string
+  provider:string
+  model:string
+  reason:string
+  destination?:string
+  room:boolean
+}
+
 export interface SendOptions {
   useWeb?: boolean
   useScreen?: boolean
@@ -259,6 +270,9 @@ export interface NoteDetail {
 // ---------------- Marketplace ----------------
 
 export interface McpServerConfig {
+  browserAuth?:boolean
+  oauthClientId?:string
+  githubOAuth?:boolean
   id: string
   name: string
   author: string
@@ -324,6 +338,7 @@ export interface IslandEvent {
 
 export type ReviewScope = 'web'|'files'|'team'|'commands'|'desktop'|'apps'|'outside'
 export interface ApprovalPolicy {
+  askOnWebDecline?:boolean
   enabled:boolean
   provider:'ollama'|'codex'|'claude'
   model:string
@@ -338,6 +353,8 @@ export interface AppSettings {
   providerPaths: Partial<Record<ProviderId, string>>
   lastProjectRoot?: string
   recentProjects: string[]
+  githubClientId?:string
+  quitOnClose?: boolean
   islandPinned: boolean
   islandBounds?: { x: number; y: number; displayId?: number }
   graphContextLimit: number
@@ -365,7 +382,7 @@ export interface DirEntry {
 
 export interface FileContent {
   path: string
-  kind: 'text' | 'markdown' | 'code' | 'image' | 'binary' | 'missing' | 'too-large'
+  kind: 'text' | 'markdown' | 'code' | 'image' | 'audio' | 'video' | 'binary' | 'missing' | 'too-large'
   text?: string
   dataUrl?: string
   language?: string

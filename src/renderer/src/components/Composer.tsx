@@ -4,6 +4,9 @@ import type { ContextSource, ImageAttachment, NoteDetail, SkillInfo, VoiceModelS
 import { startRecording, transcribe, voiceSettings, VOICE_MODEL_INFO, type Recording } from '../voice'
 import { findSkillTokens, hasGrafToken } from '@shared/mdlinks'
 import { kq, useStore } from '../store'
+import { McpLogo } from './Marketplace'
+import type { McpServerConfig } from '@shared/types'
+import { apps, type Connection } from '@shared/apps'
 import { SkillIcon } from './SkillIcon'
 
 interface Trigger {
@@ -13,6 +16,7 @@ interface Trigger {
 }
 
 type Item =
+  | {kind:'entry';key:string;title:string;description:string;group:string;insert:string;logo?:McpServerConfig}
   | { kind: 'graf'; key: string }
   | { kind: 'note'; key: string; title: string; rel: string; path: string }
   | { kind: 'skill'; key: string; skill: SkillInfo }
@@ -183,7 +187,7 @@ export function Composer({
   onStop,
   footerLeft,
   placeholder,
-  sessionKey,
+  sessionKey, handles, contextSession,
   disabled,
   images: acceptImages
 }: {
@@ -192,6 +196,8 @@ export function Composer({
   onStop?: () => void
   footerLeft?: ReactNode
   placeholder?: string
+  handles?:Map<string,string>
+  contextSession?:string
   sessionKey?: string // session id: receives "Attach to chat" items
   disabled?: boolean
   images?: boolean // accept pasted / dropped / picked images
@@ -225,23 +231,67 @@ export function Composer({
 
   const installed = useMemo(() => allSkills.filter((s) => s.installed && s.enabled), [allSkills])
 
+  const sid=contextSession??sessionKey
+  const session=useStore(s=>sid?s.sessions[sid]:undefined)
+  const servers=useStore(s=>s.mcp)
+  const statuses=useStore(s=>s.mcpStatus)
+  const [catalog,setCatalog]=useState<McpServerConfig[]>([])
+  const [linked,setLinked]=useState<Connection[]>([])
+  const menu=useRef<HTMLDivElement>(null)
+  useEffect(()=>{
+    if(trigger?.ch!=='@')return
+    let alive=true
+    if(!catalog.length)void kq.invoke<McpServerConfig[]>('mcp:catalog').then(v=>{if(alive)setCatalog(v)})
+    void kq.invoke<Connection[]>('native:list').then(v=>{if(alive)setLinked(v)})
+    return ()=>{alive=false}
+  },[trigger?.ch,sid])
+  useEffect(()=>{menu.current?.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest'})},[active])
   const items: Item[] = useMemo(() => {
     if (!trigger) return []
     const q = trigger.query.toLowerCase()
-    if (trigger.ch === '$')
-      return installed
-        .filter((s) => !q || s.id.includes(q) || s.name.toLowerCase().includes(q))
-        .slice(0, 8)
+    if (trigger.ch === '$'){
+      const list:Item[]=allSkills
+        .filter(s=>!q || [s.id,s.name,s.description,s.author].join(' ').toLowerCase().includes(q))
+        .sort((a,b)=>Number(b.enabled&&b.installed)-Number(a.enabled&&a.installed))
         .map((s) => ({ kind: 'skill', key: s.id, skill: s }))
+      for(const server of servers){
+        if(!session?.mcpServers.includes(server.id)||session.provider==='grok')continue
+        for(const tool of statuses.find(s=>s.id===server.id)?.tools??[]){
+          if(!q||[tool.name,tool.description,server.name].join(' ').toLowerCase().includes(q))
+            list.push({kind:'entry',key:server.id+':'+tool.name,title:tool.name,description:tool.description??'',group:server.name,insert:'Use '+server.name+' tool '+tool.name+': ',logo:server})
+        }
+      }
+      return list
+    }
     const out: Item[] = []
+    function entry(title:string,description:string,group:string,insert:string,logo?:McpServerConfig){
+      if(!q||[title,description,group].join(' ').toLowerCase().includes(q))out.push({kind:'entry',key:group+(logo?.id??title),title,description,group,insert,logo})
+    }
+    if(handles){
+      for(const h of handles.values())entry(h,'Address this agent','Agent Room','@'+h+' ')
+      entry('All','Address everyone','Agent Room','@All ')
+    }
+    entry('Files','Attach a text file from your project','Context','file')
+    for(const a of apps){
+      const assigned=linked.some(l=>l.id===a.id&&sid&&l.sessions.includes(sid))
+      entry(a.name,a.description,assigned?'App':'Connect app',assigned?'Use the '+a.name+' app: ':'market',catalog.find(m=>m.id===a.id))
+    }
+    for(const m of servers){
+      const on=session?.provider!=='grok' && session?.mcpServers.includes(m.id)
+      entry(m.name,m.description??'',on?'MCP':'Configure MCP',on?'Use '+m.name+': ':'market',m)
+    }
     if (hasVault && (!q || 'graf'.startsWith(q))) out.push({ kind: 'graf', key: 'graf' })
     for (const n of graph.nodes) {
-      if (out.length >= 8) break
+      if (out.length >= 80) break
       if (!q || n.title.toLowerCase().includes(q) || n.aliases.some((a) => a.toLowerCase().includes(q)))
         out.push({ kind: 'note', key: n.id, title: n.title, rel: n.rel, path: n.id })
     }
+    for(const m of catalog){
+      if(out.length>=80)break
+      if(!servers.some(s=>s.id===m.id)&&!apps.some(a=>a.id===m.id))entry(m.name,m.description??'','Add MCP','market',m)
+    }
     return out
-  }, [trigger, installed, graph.nodes, hasVault])
+  }, [trigger, allSkills, graph.nodes, hasVault,handles,sid,linked,servers,session,catalog,statuses])
 
   useEffect(() => setActive(0), [trigger?.ch, trigger?.query])
 
@@ -266,8 +316,28 @@ export function Composer({
   }
 
   const choose = async (it: Item): Promise<void> => {
+    if(it.kind==='entry'){
+      if(it.insert==='market'){replaceTrigger('');useStore.setState({view:'marketplace',marketSearch:{tab:it.group.includes('MCP')?'mcp':'apps',name:it.title}});return}
+      if(it.insert!=='file')return replaceTrigger(it.insert)
+      replaceTrigger('')
+      const path=await kq.invoke<string|null>('dialog:pick-file')
+      if(!path)return
+      const f=await kq.invoke<import('@shared/types').FileContent>('fs:read',path)
+      if(f.kind==='audio'||f.kind==='video')void kq.invoke('media:release',f.dataUrl)
+      if(f.text===undefined)return void useStore.getState().toast('Select a text file up to 2 MB.','error')
+      setAttachments(a=>[...a,{kind:'attachment',title:path.split(/[\\/]/).pop()!,path,excerpt:f.text!.slice(0,12000)}])
+      return
+    }
     if (it.kind === 'graf') return replaceTrigger('@Graf ')
     if (it.kind === 'skill') {
+      if(!it.skill.installed||!it.skill.enabled){
+        if(!confirm('Install or enable '+it.skill.name+' and include its instructions?'))return
+        try{
+          if(!it.skill.installed)await kq.invoke('skills:install',it.skill.id)
+          await kq.invoke('skills:enable',it.skill.id,true)
+          useStore.setState({skills:await kq.invoke<SkillInfo[]>('skills:list')})
+        }catch(e){useStore.getState().toast(String(e),'error');return}
+      }
       setSkills((s) => (s.includes(it.skill.id) ? s : [...s, it.skill.id]))
       return replaceTrigger('')
     }
@@ -418,6 +488,8 @@ export function Composer({
           onKeyUp={(e) => ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key) && refreshTrigger()}
           onBlur={() => window.setTimeout(() => setTrigger(null), 150)}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing)return
+            if(trigger && e.key==='Escape'){e.preventDefault();setTrigger(null);return}
             if (trigger && items.length) {
               if (e.key === 'ArrowDown') {
                 e.preventDefault()
@@ -429,12 +501,9 @@ export function Composer({
               }
               if (e.key === 'Enter' || e.key === 'Tab') {
                 e.preventDefault()
-                return void choose(items[active])
+                return void choose(items[active]??items[0])
               }
-              if (e.key === 'Escape') {
-                e.preventDefault()
-                return setTrigger(null)
-              }
+
             }
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault()
@@ -443,7 +512,7 @@ export function Composer({
           }}
         />
         {trigger && items.length > 0 && (
-          <div className="mention-menu" role="listbox" aria-label={trigger.ch === '$' ? 'Skills' : 'Context'}>
+          <div ref={menu} className="mention-menu nowheel" role="listbox" aria-label={trigger.ch === '$' ? 'Skills' : 'Context'}>
             <div className="mention-head">{trigger.ch === '$' ? 'Skills' : 'Add context'}</div>
             {items.map((it, i) => (
               <button
@@ -457,7 +526,7 @@ export function Composer({
                   void choose(it)
                 }}
               >
-                {it.kind === 'graf' ? (
+                {it.kind==='entry'?<><span className="mi-icon">{it.logo?<McpLogo cfg={it.logo} size={16}/>:trigger.ch}</span><span className="mi-text"><b>{it.title}</b><span>{it.description}</span></span><code>{it.group}</code></>:it.kind === 'graf' ? (
                   <>
                     <span className="mi-icon amber">
                       <Network size={14} />
@@ -488,16 +557,16 @@ export function Composer({
                       <b>{it.skill.name}</b>
                       <span>{it.skill.description}</span>
                     </span>
-                    <code>${it.skill.id}</code>
+                    <code>{it.skill.installed&&it.skill.enabled?it.skill.author:'Add skill'}</code>
                   </>
                 )}
               </button>
             ))}
           </div>
         )}
-        {trigger?.ch === '$' && items.length === 0 && (
+        {trigger && items.length === 0 && (
           <div className="mention-menu">
-            <div className="mention-empty">{installed.length ? `No skill matches “$${trigger.query}”` : 'No skills installed. Open Marketplace → Skills.'}</div>
+            <div className="mention-empty">{trigger.ch==='@'?'No matching context':installed.length ? `No skill matches “$${trigger.query}”` : 'No skills installed. Open Marketplace → Skills.'}</div>
           </div>
         )}
       </div>

@@ -41,7 +41,7 @@ export function ConnectionDialog() {
           <Workflow size={15} /> {name(draft.from)} {draft.mode === 'dialog' ? '⇄' : '→'} {name(draft.to)}
         </div>
         <div className="dialog-body">
-           {draft.mode === 'tool' ? <p>This session can request access to the linked card. Remove this connection to revoke access.</p> : <>
+           {draft.mode === 'tool' ? <p>{board.cards.find(c=>c.id===draft.from)?.kind==='room'?'All members during room turns':'This session'} can request access to the linked card. Remove this connection to revoke access.</p> : <>
           <label className="field">
             {draft.mode==='team'?'Developer role or scope (optional)':'Instruction for the receiving agent'}
             <textarea className="textarea" rows={3} value={draft.instruction} onChange={(e) => setDraft({ ...draft, instruction: e.target.value })} autoFocus />

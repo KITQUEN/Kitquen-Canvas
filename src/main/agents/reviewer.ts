@@ -51,8 +51,7 @@ async function judge(policy:ApprovalPolicy,s:AgentSession,data:string,signal:Abo
   } finally {await rmdir(cwd).catch(()=>{})}
 }
 
-// Undefined selects the existing manual prompt. AI mode never falls through to
-// a modal on failure, and a pending decision is invalidated on a policy change.
+// Manual fallback is opt-in for reviewed web actions only.
 export async function review(s:AgentSession,task:string,action:Record<string,string>,destination:string,
   scopes:ReviewScope[],signal:AbortSignal,record:(decision:string)=>void):Promise<boolean|undefined> {
   const policy=getSettings().approvals?.[s.projectId]
@@ -77,6 +76,10 @@ export async function review(s:AgentSession,task:string,action:Record<string,str
   }
   signal.throwIfAborted()
   if(JSON.stringify(getSettings().approvals?.[s.projectId])!==JSON.stringify(policy))return blocked('Settings changed.')
+  if(!approved(answer) && policy.askOnWebDecline && scopes.length===1 && scopes[0]==='web'){
+    record('Manual decision needed · '+label+' · No AI approval')
+    return
+  }
   if(!approved(answer)) return blocked('The model declined or did not return a valid approval.')
   record('Approved · '+label)
   return true

@@ -77,7 +77,7 @@ export function NewSessionDialog() {
             <input aria-label="Custom cursor color" type="color" value={color} onChange={e => setColor(e.target.value)} />
           </div>
           <div className="provider-pick" role="radiogroup" aria-label="Provider">
-            {(['claude', 'codex', 'antigravity', 'gemini', 'ollama'] as ProviderId[]).map((id) => {
+            {(['claude', 'codex', 'antigravity', 'gemini', 'grok', 'ollama'] as ProviderId[]).map((id) => {
               const p = providers.find((x) => x.id === id)
               return (
                 <button type="button" key={id} role="radio" aria-checked={provider === id} className="provider-opt" onClick={() => setProvider(id)}>

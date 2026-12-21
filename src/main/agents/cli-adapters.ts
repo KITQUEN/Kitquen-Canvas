@@ -16,7 +16,12 @@ export interface TurnHandlers {
   onDone(r: { ok: boolean; error?: string }): void
 }
 
+function mcpAuthEnv(o:TurnOptions){
+  return Object.fromEntries(o.mcp.flatMap(m=>m.auth ? [[m.auth.variable,m.auth.token]] : []))
+}
+
 export interface McpLaunch {
+  auth?:{variable:string;token:string}
   id: string
   transport: 'stdio' | 'http' | 'sse'
   command?: string
@@ -164,7 +169,7 @@ export const claudeAdapter: CliAdapter = {
       }
       input = JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n'
     }
-    const child = spawnCli({ exe, args, cwd: s.cwd })
+    const child = spawnCli({ exe, args, cwd: s.cwd, env:mcpAuthEnv(o) })
     let wroteText = false
     let lastResultError: string | undefined
     const turn = drive(child, input, h, (ev) => {
@@ -247,11 +252,14 @@ export const codexAdapter: CliAdapter = {
         common.push('-c', `${key}.command=${JSON.stringify(m.command)}`, '-c', `${key}.args=${JSON.stringify(m.args ?? [])}`)
         if (m.env && Object.keys(m.env).length)
           common.push('-c', `${key}.env={${Object.entries(m.env).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(',')}}`)
-      } else if (m.url) common.push('-c', `${key}.url=${JSON.stringify(m.url)}`)
+      } else if (m.url) {
+        common.push('-c', `${key}.url=${JSON.stringify(m.url)}`)
+        if(m.auth)common.push('-c',key+'.bearer_token_env_var='+JSON.stringify(m.auth.variable))
+      }
     }
     for (const im of o.images ?? []) common.push(`--image=${im.path}`)
     const args = s.nativeSessionId ? ['exec', 'resume', s.nativeSessionId, ...common, '-'] : ['exec', ...common, '-']
-    const child = spawnCli({ exe, args, cwd: s.cwd })
+    const child = spawnCli({ exe, args, cwd: s.cwd, env:mcpAuthEnv(o) })
     let wrote = false
     let failure: string | undefined
     const turn = drive(child, prompt, h, (ev) => {
@@ -399,7 +407,9 @@ export const geminiAdapter: CliAdapter = {
   }
 }
 
-export const cliAdapters: Record<'claude' | 'codex' | 'antigravity' | 'gemini', CliAdapter> = {
+import { grokAdapter } from './grok'
+export const cliAdapters: Record<'claude' | 'codex' | 'antigravity' | 'gemini' | 'grok', CliAdapter> = {
+  grok:grokAdapter,
   claude: claudeAdapter,
   codex: codexAdapter,
   antigravity: antigravityAdapter,

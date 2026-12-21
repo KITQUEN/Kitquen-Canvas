@@ -40,6 +40,8 @@ export function ProviderIcon({ id, size = 16 }: { id: ProviderId | string; size?
           <path d="M12.5 15h4.5" stroke="#d8dde6" strokeWidth="1.8" strokeLinecap="round" />
         </svg>
       )
+    case 'grok':
+      return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="9" strokeDasharray="48 9" transform="rotate(-25 12 12)"/><path d="M3 21 21 3M12 12h9"/></svg>
     case 'antigravity':
       return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden>
         <path d="M3 19C8 18 7 5 12 5S16 18 21 19" stroke="#719dff" strokeWidth="4" strokeLinecap="round"/>

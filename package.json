@@ -1,7 +1,7 @@
 {
   "name": "kitquen-canvas",
   "productName": "Kitquen Canvas",
-  "version": "0.1.12",
+  "version": "0.1.23",
   "description": "Spatial canvas for working on local projects with AI agents.",
   "author": "KITQUEN",
   "license": "Apache-2.0",

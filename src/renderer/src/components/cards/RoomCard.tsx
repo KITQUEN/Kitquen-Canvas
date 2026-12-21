@@ -1,6 +1,8 @@
+import { Composer } from '../Composer'
+import { AgentAccess, type Observation } from '../AgentAccess'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { Handle, Position, type NodeProps } from '@xyflow/react'
-import { Users, Pause, Play, Square, Send, Crown, X, ListChecks, Brain, Plus, Check, Settings2, ArrowRight, Loader2 } from 'lucide-react'
+import { type NodeProps } from '@xyflow/react'
+import { Users, Pause, Play, Square, Crown, X, ListChecks, Brain, Plus, Check, Settings2, ArrowRight, Loader2 } from 'lucide-react'
 import type { Room, RoomCard as RoomCardT, RoomMode } from '@shared/types'
 import { roomHandles } from '@shared/room-members'
 import { kq, useStore } from '../../store'
@@ -36,7 +38,7 @@ export const RoomCardView = memo(function RoomCardView({ id, selected }: NodePro
 
   useEffect(() => {
     const el = list.current
-    if (el && atBottom.current) el.scrollTop = el.scrollHeight
+    if (el && atBottom.current && (window.getSelection()?.isCollapsed || !el.contains(window.getSelection()?.anchorNode??null))) el.scrollTop = el.scrollHeight
   }, [room?.messages.length])
 
   if (!card) return null
@@ -86,7 +88,6 @@ export const RoomCardView = memo(function RoomCardView({ id, selected }: NodePro
         </>
       }
     >
-      <Handle type="source" position={Position.Right} aria-label="Add an agent to this room" />
       <div className="room">
         <div className="room-bar nodrag">
           <select className="model-select" aria-label="Collaboration mode" value={room.mode} disabled={active} onChange={(e) => update({ mode: e.target.value as RoomMode })} data-tip={MODES.find((m) => m.id === room.mode)?.hint}>
@@ -147,7 +148,7 @@ export const RoomCardView = memo(function RoomCardView({ id, selected }: NodePro
         </div>}
         <div className="room-main">
           <div
-            className="room-log nowheel"
+            className="room-log nowheel nodrag nopan selectable-text"
             ref={list}
             role="log"
             aria-label="Room conversation"
@@ -303,61 +304,35 @@ function Limits({ room }: { room: Room }) {
 }
 
 function RoomComposer({ room, handles }: { room: Room; handles: Map<string, string> }) {
-  const [text, setText] = useState('')
-  const ta = useRef<HTMLTextAreaElement>(null)
-  const send = async (): Promise<void> => {
-    const t = text.trim()
-    if (!t) return
-    const r = await kq.invoke('room:post', room.id, t).then(
-      () => true,
-      (e) => {
-        useStore.getState().toast(String((e as Error).message ?? e).replace(/^Error invoking remote method 'kq': Error: /, ''), 'error')
-        return false
-      }
-    )
-    if (r) setText('')
-  }
-  const insert = (h: string): void => {
-    setText((cur) => (cur && !/\s$/.test(cur) ? cur + ' ' : cur) + '@' + h + ' ')
-    ta.current?.focus()
-  }
-  const active = room.status === 'running' || room.status === 'paused'
-  return (
-    <div className="room-composer nodrag">
-      <div className="room-mentions nowheel" aria-label="Mention">
-        {[...new Set(handles.values())].map((h) => (
-          <button key={h} className="mention-chip" onClick={() => insert(h)}>
-            @{h}
-          </button>
-        ))}
-        {handles.size > 1 && (
-          <button className="mention-chip" onClick={() => insert('All')}>
-            @All
-          </button>
-        )}
-        <button className="mention-chip graf" onClick={() => insert('Graf')} data-tip="Add context from the project’s notes">
-          @Graf
-        </button>
-      </div>
-      <div className="room-input">
-        <textarea
-          ref={ta}
-          rows={2}
-          value={text}
-          aria-label="Message to the room"
-          placeholder={active ? 'Join the conversation… (@mention to address an agent)' : 'Give the agents a task…'}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault()
-              void send()
-            }
-          }}
-        />
-        <button className="send-btn" aria-label="Send to room" disabled={!text.trim() || !room.members.length} onClick={() => void send()}>
-          <Send size={14} />
-        </button>
-      </div>
-    </div>
-  )
+  const [chosen,select]=useState('')
+  const [mode,change]=useState<Observation>(null)
+  const id=handles.has(chosen)?chosen:room.leader && handles.has(room.leader)?room.leader:room.members[0]?.sessionId
+  const member=useStore(s=>s.sessions[id])
+  const providers=useStore(s=>s.providers)
+  const models=providers.find(p=>p.id===member?.provider)?.models??[]
+  useEffect(()=>change(null),[id])
+  const active=room.status==='running'||room.status==='paused'
+  return <div className="room-composer nodrag nopan">
+    {member && <AgentAccess key={id} id={id} mode={mode} change={change} running={false}/>}
+    <Composer disabled={!member} images contextSession={id} handles={handles}
+      placeholder={mode?'Send to '+member?.name+' with '+mode+'…':active?'Join the conversation…':'Give the agents a task…  @ members and apps, $ skills'}
+      onSubmit={async p=>{
+        try{
+          await kq.invoke('room:post',room.id,p.text,{...p,recipient:mode?id:undefined,useWeb:mode==='web',useScreen:mode==='screen'})
+          change(null)
+        }catch(e){useStore.getState().toast(String(e),'error');throw e}
+      }}
+      footerLeft={member && <>
+        <select className="model-select" aria-label="Agent controls" title="Model and Web/Screen recipient. Use @ to address ordinary messages." value={id} onChange={e=>select(e.target.value)}>
+          {[...handles].map(([key,h])=><option key={key} value={key}>{h}</option>)}
+        </select>
+        <select className="model-select" aria-label="Member model" value={member.model} onChange={e=>void invoke('session:update',id,{model:e.target.value})}>
+          {!models.some(m=>m.id===member.model)&&<option value={member.model}>{member.model}</option>}
+          {models.map(m=><option key={m.id} value={m.id}>{m.label}</option>)}
+        </select>
+        {member.provider==='claude' && <select className="model-select" aria-label="Permission mode" value={member.permissionMode??'default'} onChange={e=>void invoke('session:update',id,{permissionMode:e.target.value})}>
+          <option value="default">Ask before edits</option><option value="acceptEdits">Accept edits</option><option value="plan">Plan only</option>
+        </select>}
+      </>}/>
+  </div>
 }

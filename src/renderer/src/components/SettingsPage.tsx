@@ -96,11 +96,21 @@ export function SettingsPage() {
         <div className="panel">
           <label className="row">
             <input type="checkbox" checked={settings.islandPinned} onChange={(e) => void kq.invoke('island:pin', e.target.checked).then(() => patch({}))} />
-            <Pin size={14} aria-hidden /> Pin as desktop island (stays visible when the window is minimized; drag it anywhere)
+            <Pin size={14} aria-hidden /> Pin as desktop island · stays visible in the background
           </label>
         </div>
       </section>
 
+      <section className="settings-section">
+        <h2>Background</h2>
+        <div className="panel col">
+          <label className="row">
+            <input type="checkbox" checked={!!settings.quitOnClose} onChange={e=>void patch({quitOnClose:e.target.checked})}/>
+            Quit Canvas when I close the window
+          </label>
+          <span className="hint">{settings.quitOnClose?'Closing the window stops agents, terminals, scheduled checks and the island.':'Closing hides Canvas in the system tray. Agents, scheduled checks and the pinned island keep running. Right-click the tray icon to quit.'}</span>
+        </div>
+      </section>
       <section className="settings-section">
         <h2>Data</h2>
         <div className="panel">

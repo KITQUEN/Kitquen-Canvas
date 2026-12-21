@@ -1,4 +1,5 @@
-import { BrowserWindow, WebContentsView, session, shell } from 'electron'
+import { previewFile, type PreviewProject } from './preview'
+import { net, BrowserWindow, WebContentsView, session, shell } from 'electron'
 import { broadcast } from './bus'
 
 // Browser cards: each card gets an isolated WebContentsView layered over the canvas.
@@ -13,7 +14,36 @@ interface View {
 const views = new Map<string, View>()
 let win: BrowserWindow | null = null
 
-export function initBrowser(w: BrowserWindow): void {
+let currentProject:()=>PreviewProject|null=()=>null
+const previews=new Set<string>()
+function previewPartition(url:string){
+  const project=currentProject()
+  if(!project||!url.startsWith('kqpreview://'+project.id+'/'))return 'persist:kitquen-browser'
+  const {root,id}=project
+  const name='preview-'+id
+  if(previews.has(name))return name
+  const isolated=session.fromPartition(name)
+  isolated.setPermissionCheckHandler(()=>false)
+  isolated.setPermissionRequestHandler((_wc,permission,cb)=>cb(permission==='fullscreen'))
+  isolated.on('will-download',e=>e.preventDefault())
+  isolated.webRequest.onBeforeRequest((details,cb)=>cb({cancel:!details.url.startsWith('kqpreview://'+id+'/')&&!/^(data:|blob:|about:blank)/.test(details.url)}))
+  isolated.protocol.handle('kqpreview',async req=>{
+    try{
+      const url=new URL(req.url)
+      if(!['GET','HEAD'].includes(req.method)||url.host!==id||currentProject()?.id!==id)
+        return new Response(null,{status:403})
+      const file=await previewFile(root,decodeURIComponent(url.pathname.slice(1)))
+      if(currentProject()?.id!==id)return new Response(null,{status:403})
+      const range=req.headers.get('range')
+      return await net.fetch(file.url,{method:req.method,headers:range?{Range:range}:{}})
+    }catch{return new Response(null,{status:404})}
+  })
+  previews.add(name)
+  return name
+}
+
+export function initBrowser(w: BrowserWindow, getProject:()=>PreviewProject|null): void {
+  currentProject=getProject
   win = w
   const ses = session.fromPartition('persist:kitquen-browser')
   ses.setPermissionRequestHandler((_wc, permission, cb) => cb(['clipboard-sanitized-write', 'fullscreen'].includes(permission)))
@@ -22,6 +52,7 @@ export function initBrowser(w: BrowserWindow): void {
 function normalizeUrl(input: string): string {
   const t = input.trim()
   if (!t) return 'about:blank'
+  if(t.startsWith('kqpreview://'))return t
   if (/^[a-z][a-z0-9+.-]*:/i.test(t)) return t
   if (/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(t)) return 'http://' + t
   if (/^[^\s]+\.[^\s]{2,}(\/|$)/.test(t)) return 'https://' + t
@@ -46,7 +77,7 @@ export function browserCreate(id: string, url: string): void {
   if (views.has(id) || !win) return
   const view = new WebContentsView({
     webPreferences: {
-      partition: 'persist:kitquen-browser',
+      partition: previewPartition(url),
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
@@ -59,7 +90,7 @@ export function browserCreate(id: string, url: string): void {
   views.set(id, v)
   const wc = view.webContents
   wc.setWindowOpenHandler(({ url: u }) => {
-    broadcast('browser:open-request', { from: id, url: u })
+    if(/^https?:/i.test(u) || (wc.getURL().startsWith('kqpreview://')&&u.startsWith('kqpreview://')))broadcast('browser:open-request', { from: id, url: u })
     return { action: 'deny' }
   })
   wc.on('will-attach-webview', (e) => e.preventDefault())
@@ -134,9 +165,14 @@ export async function browserSelection(id: string): Promise<{ text: string; url:
 export function browserDestroy(id: string): void {
   const v = views.get(id)
   if (!v) return
-  if (v.attached && win) win.contentView.removeChildView(v.view)
-  v.view.webContents.close()
+  if (v.attached && win && !win.isDestroyed()) win.contentView.removeChildView(v.view)
+  if (!v.view.webContents.isDestroyed()) v.view.webContents.close()
   views.delete(id)
+}
+
+export function closeBrowserCards(): void {
+  for (const id of views.keys()) browserDestroy(id)
+  win=null
 }
 
 export function browserHideAll(): void {

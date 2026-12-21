@@ -5,7 +5,7 @@ import hljs from 'highlight.js/lib/common'
 import type { FileCard as FileCardT, FileContent } from '@shared/types'
 import { kq, useStore } from '../../store'
 import { CardFrame, useCard } from './CardFrame'
-import { Markdown } from '../Markdown'
+import { Markdown, openPreview } from '../Markdown'
 
 function fmtSize(n: number): string {
   return n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`
@@ -20,7 +20,7 @@ export const FileCard = memo(function FileCard({ id, selected }: NodeProps) {
   useEffect(() => {
     if (!path) return
     let alive = true
-    const load = (): void => void kq.invoke<FileContent>('fs:read', path).then((c) => alive && setContent(c))
+    const load = (): void => void kq.invoke<FileContent>('fs:read', path).then((c) => alive ? setContent(c) : c.dataUrl?.startsWith('kqmedia:') && void kq.invoke('media:release',c.dataUrl))
     load()
     void kq.invoke('fs:watch', path)
     const off = kq.on('file:changed', (e: { path: string }) => {
@@ -46,6 +46,11 @@ export const FileCard = memo(function FileCard({ id, selected }: NodeProps) {
     }
   }, [content])
 
+  const [failed,setFailed]=useState('')
+  useEffect(()=>{
+    const url=content?.dataUrl
+    if(url?.startsWith('kqmedia:')) return ()=>{void kq.invoke('media:release',url)}
+  },[content?.dataUrl])
   if (!card) return null
   const lines = content?.text ? content.text.split('\n').length : 0
   return (
@@ -56,6 +61,7 @@ export const FileCard = memo(function FileCard({ id, selected }: NodeProps) {
       titleSuffix={content && <span className={'hint file-meta' + (flash ? ' flash' : '')}>{content.kind === 'missing' ? 'missing' : fmtSize(content.size)}</span>}
       actions={
         <>
+          {/\.html?$/i.test(card.path)&&<button className="btn sm" onClick={()=>void openPreview(encodeURIComponent(card.path))}>Run HTML</button>}
           {content?.text !== undefined && (
             <button
               className="icon-btn"
@@ -80,6 +86,12 @@ export const FileCard = memo(function FileCard({ id, selected }: NodeProps) {
           <div className="file-msg">
             <p>This file is no longer on disk.</p>
             <code>{card.path}</code>
+          </div>
+        ) : (content.kind==='audio'||content.kind==='video') ? (
+          <div className="media-player nodrag nopan nowheel">
+            {failed===content.dataUrl ? <button className="btn" onClick={()=>void kq.invoke('shell:open-path',card.path)}>Playback unavailable · Open externally</button>
+              : content.kind==='audio' ? <><b>{card.title}</b><audio controls preload="metadata" src={content.dataUrl} onError={()=>setFailed(content.dataUrl!)}/></>
+              : <video controls playsInline preload="metadata" src={content.dataUrl} onError={()=>setFailed(content.dataUrl!)}/>}
           </div>
         ) : content.kind === 'image' ? (
           <div className="file-image">

@@ -1,3 +1,5 @@
+import { AccessDialog } from './components/AccessDialog'
+import type { AccessRequest } from '@shared/types'
 import { useEffect, useState } from 'react'
 import { ReactFlowProvider } from '@xyflow/react'
 import type { AgentSession, AppSettings, IndexProgress, IslandEvent, McpStatus, ProjectState, Room, VaultGraph } from '@shared/types'
@@ -20,6 +22,12 @@ import { Tooltips } from './components/Tooltips'
 import { applyCursorSetting } from './cursors'
 
 export function App() {
+  const [requests,setRequests]=useState<AccessRequest[]>([])
+  useEffect(()=>{
+    const off=kq.on('access:request',(r:AccessRequest)=>setRequests(list=>[...list,r]))
+    const done=kq.on('access:done',(id:string)=>setRequests(list=>list.filter(r=>r.id!==id)))
+    return ()=>{off();done()}
+  },[])
   const project = useStore((s) => s.project)
   const view = useStore((s) => s.view)
   const toasts = useStore((s) => s.toasts)
@@ -85,7 +93,8 @@ export function App() {
   }, [])
 
   // WebContentsView browser cards sit above the DOM; hide them while any overlay is open.
-  const overlay = useStore((s) => s.paletteOpen || !!s.roomPicker || s.projectMenuOpen || !!s.newSession || !!s.sendDraft || !!s.editingConnection || s.view !== 'canvas')
+  const otherOverlay = useStore((s) => s.paletteOpen || !!s.roomPicker || s.projectMenuOpen || !!s.newSession || !!s.sendDraft || !!s.editingConnection || s.view !== 'canvas')
+  const overlay = otherOverlay || requests.length>0
   useEffect(() => {
     window.dispatchEvent(new CustomEvent('kq:overlay', { detail: overlay }))
   }, [overlay])
@@ -122,6 +131,7 @@ export function App() {
       <RoomPicker/>
       <SendToDialog />
       <ConnectionDialog />
+      {requests[0]&&<AccessDialog key={requests[0].id} request={requests[0]}/>}
       <Tooltips />
       <div className="toast-stack" role="status" aria-live="polite">
         {toasts.map((t) => (

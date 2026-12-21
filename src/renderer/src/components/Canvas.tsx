@@ -74,7 +74,7 @@ export function Canvas({ hidden }: { hidden: boolean }) {
 
   const rooms = useStore((s) => s.rooms)
   const edges: Edge[] = useMemo(() => {
-    const agents = new Set(board?.cards.filter(c=>c.kind==='agent').map(c=>c.id))
+    const agents = new Set(board?.cards.filter(c=>['agent','room','terminal','browser','note'].includes(c.kind)).map(c=>c.id))
     const sources = ports(board?.connections ?? [],'source')
     const targets = ports(board?.connections ?? [],'target')
     const out: Edge[] = (board?.connections ?? []).map((c) => ({
@@ -182,7 +182,7 @@ export function Canvas({ hidden }: { hidden: boolean }) {
       else if (kind === 'browser') card = { ...base, kind, title: 'Browser', url: 'about:blank' }
       else card = { ...base, kind: 'file', title: 'File', path: '' }
       st.addCard({ ...card, ...extra } as Card)
-      if (moved) useStore.setState({ flyTo: { cardId: card.id, n: Date.now() } })
+      if (moved || (card.kind==='browser' && extra && 'url' in extra && extra.url?.startsWith('kqpreview:'))) useStore.setState({ flyTo: { cardId: card.id, n: Date.now() } })
       else window.setTimeout(() => setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === card.id }))), 30)
     },
     [rf]
@@ -196,6 +196,14 @@ export function Canvas({ hidden }: { hidden: boolean }) {
     }
     const openBrowser = (e: Event): void => {
       const { from, url } = (e as CustomEvent<{ from?: string; url: string }>).detail
+      if(url.startsWith('kqpreview:')){
+        const existing=useStore.getState().activeBoard()?.cards.find(c=>c.kind==='browser'&&c.url===url)
+        if(existing){
+          void kq.invoke('browser:command',existing.id,'reload')
+          useStore.setState({flyTo:{cardId:existing.id,n:Date.now()}})
+          return
+        }
+      }
       const src = from ? rf.getNode(from) : undefined
       const at = src ? { x: src.position.x + (src.width ?? 600) + 40, y: src.position.y } : undefined
       addCard('browser', at, { url, title: url } as Partial<Card>)
@@ -283,8 +291,8 @@ export function Canvas({ hidden }: { hidden: boolean }) {
       }
       const id = uid()
       if (dst && ['note','terminal','browser'].includes(dst.kind)) {
-        if (!window.confirm('Share '+dst.title+' with this agent? It can request content including private data. Project approval settings apply.')) return
-        updateBoard(b => void b.connections.push({ id, sourcePort:c.sourceHandle ?? undefined, from:c.source!, to:dst.id, instruction:'', mode:'tool', includeGitDiff:false }))
+        if (!window.confirm('Share '+dst.title+' with '+(src?.kind==='room'?'all current and future room members during room turns':'this agent')+'? Each agent can request content including private data. Project approval settings apply.')) return
+        updateBoard(b => void b.connections.push({ id, sourcePort:c.sourceHandle ?? undefined, targetPort:c.targetHandle ?? undefined, from:c.source!, to:dst.id, instruction:'', mode:'tool', includeGitDiff:false }))
         return
       }
       updateBoard((b) => void b.connections.push({ id, sourcePort:c.sourceHandle ?? undefined, targetPort:c.targetHandle ?? undefined, from: c.source!, to: c.target!, instruction: 'Review this result.', mode: 'manual', includeGitDiff: false }))
@@ -299,7 +307,8 @@ export function Canvas({ hidden }: { hidden: boolean }) {
       const b = useStore.getState().activeBoard()
       if (!b || c.source === c.target) return false
       const kinds = (id: string): string | undefined => b.cards.find((x) => x.id === id)?.kind
-      if (kinds(c.source) === 'room') return kinds(c.target) === 'agent'
+      if (kinds(c.source) === 'room') return kinds(c.target)==='agent' ||
+        (['note','terminal','browser'].includes(kinds(c.target)??'') && !b.connections.some(e=>e.from===c.source&&e.to===c.target))
       if (kinds(c.source) !== 'agent' || !['agent','note','terminal','browser'].includes(kinds(c.target) ?? '')) return false
       if (b.connections.some((x) => x.from === c.source && x.to === c.target)) return false
       const reach = (from: string, to: string, seen = new Set<string>()): boolean => {

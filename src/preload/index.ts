@@ -3,7 +3,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 const EVENTS = new Set([
   'file:changed', 'tree:changed', 'pty:data', 'pty:exit', 'agent:session', 'agent:delta', 'vault:graph', 'vault:progress', 'vault:error',
   'browser:state', 'browser:favicon', 'browser:error', 'browser:open-request', 'mcp:status', 'island:events', 'island:navigate', 'app:flush',
-  'flow:event', 'voice:state', 'room:update', 'room:memory', 'island:pinned', 'tool:cursor', 'tool:append'
+  'flow:event', 'voice:state', 'room:update', 'room:memory', 'github:code', 'access:request', 'access:done', 'island:pinned', 'tool:cursor', 'tool:append'
 ])
 
 const api = {

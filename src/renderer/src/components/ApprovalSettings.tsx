@@ -64,7 +64,8 @@ export function ApprovalSettings({settings,patch}:{settings:AppSettings;patch:(p
             {scopes.map(([id,title])=><label key={id} className="row"><input type="checkbox" checked={draft.scopes.includes(id)}
               onChange={e=>setDraft({...draft,scopes:e.target.checked?[...draft.scopes,id]:draft.scopes.filter(v=>v!==id)})}/>{title}</label>)}
           </div>
-          <p className="muted small">Unchecked actions, refusals and unavailable reviewers stop the step without a popup. Windows, provider and access setup prompts still apply. The selected reviewer checks Canvas tool requests and team handoffs.</p>
+          <label className="row"><input type="checkbox" checked={!!draft.askOnWebDecline} onChange={e=>setDraft({...draft,askOnWebDecline:e.target.checked})}/>Ask me when AI declines a web action</label>
+          <p className="muted small">Other refusals, unchecked actions and unavailable reviewers stop the step without a popup. Windows, provider and access setup prompts still apply. The selected reviewer checks Canvas tool requests and team handoffs.</p>
           <div><button className="btn primary" disabled={busy || !changed || !draft.model.trim() || !draft.scopes.length} onClick={()=>void save({...draft,model:draft.model.trim()})}>
             {current.enabled?'Save changes':'Enable AI review'}
           </button></div>

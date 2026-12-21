@@ -57,3 +57,13 @@ test('rejection, service failures, revocation and cancellation never authorize e
     expect(api).toHaveBeenCalledTimes(3)
   } finally {vi.unstubAllGlobals()}
 })
+
+test('optional web fallback returns to the manual dialog, never auto-approves',async()=>{
+  settings.approvals={test:{...policy,askOnWebDecline:true}}
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({message:{content:'{"allow":false}'}})))
+  try{
+    expect(await run()).toBeUndefined()
+    expect(record).toHaveBeenCalledWith(expect.stringContaining('Manual decision needed'))
+    await expect(review(s,'task',{action:'run'},'folder',['commands'],AbortSignal.timeout(1000),record)).rejects.toThrow('commands')
+  }finally{vi.unstubAllGlobals()}
+})

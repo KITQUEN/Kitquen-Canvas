@@ -102,6 +102,11 @@ export const BrowserCardView = memo(function BrowserCardView({ id, selected }: N
   const go = (u: string): void => {
     editing.current = false
     setError(null)
+    if(card?.url.startsWith('kqpreview:') && !u.startsWith('kqpreview:')){
+      setAddress(card.url)
+      window.dispatchEvent(new CustomEvent('kq:open-browser',{detail:{url:u}}))
+      return
+    }
     void kq.invoke('browser:navigate', id, u)
   }
 
@@ -132,9 +137,9 @@ export const BrowserCardView = memo(function BrowserCardView({ id, selected }: N
           <button className="icon-btn" aria-label="Send selection to agent" data-tip="Send selection to agent" onClick={() => void sendSelection()}>
             <TextSelect size={14} />
           </button>
-          <button className="icon-btn" aria-label="Open in default browser" data-tip="Open in default browser" onClick={() => void kq.invoke('browser:command', id, 'external')}>
+          {!card.url.startsWith('kqpreview:')&&<button className="icon-btn" aria-label="Open in default browser" data-tip="Open in default browser" onClick={() => void kq.invoke('browser:command', id, 'external')}>
             <ExternalLink size={13} />
-          </button>
+          </button>}
         </>
       }
     >

@@ -1,10 +1,30 @@
 import { memo, useEffect, useState, type ReactNode } from 'react'
-import { Handle, Position, NodeResizer } from '@xyflow/react'
+import { Handle, Position, useUpdateNodeInternals, NodeResizer } from '@xyflow/react'
 import { MousePointer2, Focus, X } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import type { Card } from '@shared/types'
 import { useStore } from '../../store'
 import { emitCanvasMotion } from '../Canvas'
+
+import { portCount } from '@shared/links'
+function CardPorts({id,side}:{id:string;side?:"source"|"target"}) {
+  const links=useStore(s=>s.activeBoard()?.connections)
+  const left=portCount(links?.filter(e=>e.to===id).length ?? 0)
+  const right=portCount(links?.filter(e=>e.from===id).length ?? 0)
+  const refresh=useUpdateNodeInternals()
+  useEffect(()=>{refresh(id)},[id,left,right,refresh])
+  return <>{(['source','target'] as const).map(type=>{
+    if(side && side!==type)return null
+    const count=type==='source'?right:left
+    return Array.from({length:count},(_,n)=>{
+      const offset=Math.ceil(n/2)*(n%2?-1:1)
+      return <Handle key={type+n} type={type} id={type+'-'+n}
+        position={type==='source'?Position.Right:Position.Left}
+        aria-label={(type==='source'?'Connection output ':'Connection input ')+(n+1)}
+        style={{top:(50+offset*90/count)+'%',width:16,height:16}}/>
+    })
+  })}</>
+}
 
 export function useCard<T extends Card = Card>(id: string): T | undefined {
   return useStore(useShallow((s) => s.activeBoard()?.cards.find((c) => c.id === id) as T | undefined))
@@ -58,7 +78,7 @@ export const CardFrame = memo(function CardFrame({
   }
   return (
     <>
-      {(['note','terminal','browser'].includes(card.kind)) && <Handle type="target" position={Position.Left} aria-label="Attach agent" />}
+      {['note','terminal','browser','room','agent'].includes(card.kind) && <CardPorts id={card.id} side={card.kind==='room'?'source':card.kind==='agent'?undefined:'target'}/>}
       {cursor && <span className="tool-cursor" style={{color:cursor.color}}><MousePointer2 size={21} fill="currentColor"/><b style={{background:cursor.color}}>{cursor.name} · {cursor.action}</b></span>}
       <NodeResizer
         isVisible={selected}

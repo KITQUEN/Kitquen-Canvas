@@ -1,7 +1,8 @@
+import { githubMcp, launchConfig } from '@shared/mcp-auth'
 import { app, safeStorage } from 'electron'
 import { cp, mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
@@ -158,6 +159,14 @@ export function mcpStatuses(): McpStatus[] {
 export function saveMcp(cfg: McpServerConfig, secrets: Record<string, string>): McpServerConfig {
   const list = listMcp()
   const c = { ...cfg, id: cfg.id || randomUUID() }
+  const old=list.find(entry=>entry.id===c.id)
+  if(old && (old.url!==c.url || old.transport!==c.transport)){
+    c.secretKeys=[]
+    c.githubOAuth=false
+  }
+  if(c.browserAuth)launchConfig(c)
+  if(!githubMcp(c) || secrets.GITHUB_TOKEN || secrets.AUTHORIZATION)c.githubOAuth=false
+  if(!c.githubOAuth)deleteSecretsWithPrefix('github-oauth:'+c.id+':')
   for (const [k, v] of Object.entries(secrets)) if (v) setSecret(`mcp:${c.id}:${k}`, v)
   c.secretKeys = [...new Set([...(c.secretKeys ?? []), ...Object.keys(secrets).filter((k) => secrets[k])])]
   const i = list.findIndex((x) => x.id === c.id)
@@ -179,9 +188,17 @@ export async function disconnectMcp(id: string): Promise<void> {
 export async function removeMcp(id: string): Promise<void> {
   await closeClient(id)
   writeJson(mcpFile(), listMcp().filter((x) => x.id !== id))
+  deleteSecretsWithPrefix('github-oauth:'+id+':')
   deleteSecretsWithPrefix(`mcp:${id}:`)
   statuses.delete(id)
   broadcast('mcp:status', mcpStatuses())
+}
+
+export function githubBearer(cfg:McpServerConfig){
+  if(!githubMcp(cfg)||!cfg.githubOAuth)return
+  const token=getSecret('github-oauth:'+cfg.id+':token')
+  if(!token)throw Error('Sign in with GitHub again in Marketplace → MCP.')
+  return token
 }
 
 export function mcpEnv(cfg: McpServerConfig): Record<string, string> {
@@ -198,6 +215,19 @@ export async function resolveCommand(cmd: string): Promise<string> {
   return (await which(cmd)) ?? cmd
 }
 
+// Use npm's JS entry point directly. Windows .cmd shims require a shell and
+// cannot be launched by all agent runtimes.
+export async function resolveMcpProcess(cfg:McpServerConfig){
+  const command=cfg.command ? await resolveCommand(cfg.command) : undefined
+  const args=cfg.args??[]
+  if(process.platform==='win32' && cfg.command==='npx' && command && /\\npx\.cmd$/i.test(command)){
+    const cli=join(dirname(command),'node_modules','npm','bin','npx-cli.js')
+    const node=await which('node.exe')
+    if(node && existsSync(cli))return {command:node,args:[cli,...args]}
+  }
+  return {command,args}
+}
+
 const clients = new Map<string, Client>()
 
 async function closeClient(id: string): Promise<void> {
@@ -210,16 +240,39 @@ async function connect(cfg: McpServerConfig): Promise<Client> {
   const existing = clients.get(cfg.id)
   if (existing) return existing
   const client = new Client({ name: 'kitquen-canvas', version: app.getVersion() })
+  cfg=launchConfig(cfg)
   const env = mcpEnv(cfg)
+  const github=githubBearer(cfg)
+  if(github)env.AUTHORIZATION='Bearer '+github
+  if(githubMcp(cfg)&&!env.AUTHORIZATION&&!env.GITHUB_TOKEN)throw Error('Choose Sign in with GitHub to authorize this MCP server.')
   if (cfg.transport === 'stdio') {
     if (!cfg.command) throw new Error('No command configured')
+    const launch=await resolveMcpProcess(cfg)
     const transport = new StdioClientTransport({
-      command: await resolveCommand(cfg.command),
-      args: cfg.args ?? [],
-      env: cfg.category ? env : { ...(process.env as Record<string, string>), ...env },
+      ...launch, command:launch.command!,
+      env: cfg.category || cfg.browserAuth ? env : { ...(process.env as Record<string, string>), ...env },
       stderr: 'pipe'
     })
-    await client.connect(transport)
+    let diagnostic=''
+    transport.stderr?.on('data',chunk=>{diagnostic=(diagnostic+String(chunk)).slice(-8192)})
+    try { await client.connect(transport) }
+    catch(error){
+      await transport.close().catch(()=>{})
+      if(!/Connection closed|-32000/i.test(String(error)))throw error
+      // Only show known categories. OAuth redirects and tokens can appear on stderr.
+      const message=[
+        [/EADDRINUSE|port.*in use/i,'OAuth callback port is busy. Close duplicate connections and retry.'],
+        [/ENOTFOUND|ECONNRESET|ETIMEDOUT|fetch failed|ECONNREFUSED/i,'Network connection failed. Check the server address and network.'],
+        [/CERT_|certificate/i,'The server certificate could not be verified.'],
+        [/registration|invalid_client|client_id/i,'OAuth registration failed. Check the provider’s public Client ID under Registered OAuth client.'],
+        [/401|403|unauthorized|access_denied/i,'Authorization failed. Sign in again or check the provider permissions.'],
+        [/404|405/i,'The endpoint or package was not found. Check the MCP URL and package.'],
+        [/timed out|timeout expired/i,'Sign-in timed out. Retry and complete sign-in in your browser.'],
+        [/EBADENGINE|File is not defined|undici|SyntaxError/i,'Check your Node.js version. Use a current Node.js LTS release.'],
+        [/npm error|ENOENT|EPERM/i,'npm could not start the server. Check Node.js, npm and folder permissions.']
+      ] as const
+      throw Error(cfg.name+': '+(message.find(([pattern])=>pattern.test(diagnostic))?.[1]??'MCP process closed before initialization. Check server credentials and runtime. (-32000)'))
+    }
   } else {
     if (!cfg.url) throw new Error('No URL configured')
     const headers: Record<string, string> = {}
@@ -230,10 +283,11 @@ async function connect(cfg: McpServerConfig): Promise<Client> {
       if (tokenKey) headers.Authorization = `Bearer ${env[tokenKey]}`
     }
     const url = new URL(cfg.url)
+    const requestInit:RequestInit={headers,redirect:github?'error':'follow'}
     const transport =
       cfg.transport === 'sse'
-        ? new SSEClientTransport(url, { requestInit: { headers } })
-        : new StreamableHTTPClientTransport(url, { requestInit: { headers } })
+        ? new SSEClientTransport(url, { requestInit })
+        : new StreamableHTTPClientTransport(url, { requestInit })
     await client.connect(transport)
   }
   clients.set(cfg.id, client)
@@ -247,7 +301,7 @@ export async function testMcp(id: string): Promise<McpStatus> {
   await closeClient(id)
   let st: McpStatus
   try {
-    const client = await withTimeout(connect(cfg), cfg.args?.[1]?.startsWith('mcp-remote@') ? 180000 : 45000, 'Connection timed out')
+    const client = await withTimeout(connect(cfg), cfg.browserAuth || cfg.args?.[1]?.startsWith('mcp-remote@') ? 180000 : 45000, 'Connection timed out')
     const { tools } = await withTimeout(client.listTools(), 20000, 'Listing tools timed out')
     st = { id, state: 'connected', tools: tools.map((t) => ({ name: t.name, description: t.description })), testedAt: Date.now() }
     activity.remove('mcp:' + id)

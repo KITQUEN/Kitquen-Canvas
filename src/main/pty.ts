@@ -53,7 +53,9 @@ export function ptyStart(id: string, cwd: string, cols: number, rows: number, co
     rows: Math.max(2, rows),
     cwd: existsSync(cwd) ? cwd : process.env.USERPROFILE,
     env: { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' } as Record<string, string>,
-    useConpty: true
+    useConpty: true,
+    // Use the packaged x64 ConPTY so shutdown closes the input pipe directly.
+    useConptyDll: process.platform==='win32' && process.arch==='x64'
   })
   const t: Term = { p, buffer: '' }
   terms.set(id, t)
@@ -87,11 +89,20 @@ export function ptyKill(id: string): void {
   const t = terms.get(id)
   if (!t) return
   terms.delete(id)
+  if(t.exited!==undefined)return
   try {
     t.p.kill()
   } catch {
     /* already gone */
   }
+}
+
+export async function shutdownTerminals(): Promise<void> {
+  const exits=[...terms.values()].filter(t=>t.exited===undefined).map(t=>new Promise<void>(resolve=>{
+    const observer=t.p.onExit(()=>{observer.dispose();resolve()})
+  }))
+  ptyKillAll()
+  await Promise.all(exits)
 }
 
 export function ptyKillAll(): void {

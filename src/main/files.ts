@@ -38,6 +38,7 @@ export async function readFileContent(path: string): Promise<FileContent> {
   }
   const ext = extname(path).toLowerCase()
   const base = { path, size: st.size, mtime: st.mtimeMs }
+  if (/^\.(mp3|wav|ogg|m4a|flac|mp4|webm|mov)$/.test(ext)) return {...base,kind:'binary'}
   if (IMAGE[ext]) {
     if (st.size > MAX_IMAGE) return { ...base, kind: 'too-large' }
     const buf = await readFile(path)

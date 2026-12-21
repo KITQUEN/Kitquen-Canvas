@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { promote, portCount } from '@shared/links'
-import { Handle, useUpdateNodeInternals, Position, type NodeProps } from '@xyflow/react'
+import { promote } from '@shared/links'
+import { type NodeProps } from '@xyflow/react'
 import {
   Clock3, Plug, Send, Copy, ChevronRight, Network, Wrench, AlertTriangle, ShieldCheck, TerminalSquare, Laptop, RotateCcw, FileText, Paperclip, Check
 } from 'lucide-react'
@@ -43,7 +43,7 @@ function AgentInner({ card, session, selected }: { card: AgentCardT; session: Ag
 
   useEffect(() => {
     const el = list.current
-    if (el && stick.current) el.scrollTop = el.scrollHeight
+    if (el && stick.current && (window.getSelection()?.isCollapsed || !el.contains(window.getSelection()?.anchorNode??null))) el.scrollTop = el.scrollHeight
   }, [session.messages])
 
   const send = async (p: { text: string; skills: string[]; attachments: ContextSource[]; images: ImageAttachment[] }): Promise<void> => {
@@ -133,22 +133,21 @@ function AgentInner({ card, session, selected }: { card: AgentCardT; session: Ag
           <button className="icon-btn" aria-label="Daily checks" data-tip="Daily browser checks" aria-pressed={checks!==null} onClick={()=>setChecks(checks===null ? undefined : null)}>
             <Clock3 size={15}/>{!!session.checks?.length && <span className="mini-count">{session.checks.length}</span>}
           </button>
-          {session.provider !== 'ollama' && (
+          {session.provider !== 'ollama' && session.provider !== 'grok' && (
             <button className="icon-btn" aria-label="Open interactive CLI in a terminal" data-tip="Interactive CLI" onClick={openInteractive}>
               <TerminalSquare size={14} />
             </button>
           )}
-          <div style={{ position: 'relative' }}>
+          {session.provider!=='grok' && <div style={{ position: 'relative' }}>
             <button className="icon-btn" aria-pressed={activeMcp.length > 0} aria-label={`MCP servers: ${activeMcp.length} active`} data-tip="MCP servers" onClick={() => setShowMcp(!showMcp)}>
               <Plug size={14} />
               {activeMcp.length > 0 && <span className="mini-count">{activeMcp.length}</span>}
             </button>
             {showMcp && <McpPopover session={session} onClose={() => setShowMcp(false)} />}
-          </div>
+          </div>}
         </>
       }
     >
-      <AgentPorts id={card.id}/>
       <div className="agent" style={{borderTop:'2px solid '+(session.color ?? 'var(--amber)')}}>
         {session.computerAccess && <div className="banner nodrag">
           <AlertTriangle size={14}/> Computer access · Experimental
@@ -157,7 +156,7 @@ function AgentInner({ card, session, selected }: { card: AgentCardT; session: Ag
         <TeamStatus card={card}/>
         {checks!==null && <Checks session={session} initial={checks} close={()=>setChecks(null)}/>}
         <div
-          className="messages"
+          className="messages nodrag nopan selectable-text"
           ref={list}
           onScroll={(e) => {
             const el = e.currentTarget
@@ -472,22 +471,4 @@ function TeamStatus({card}:{card:AgentCardT}) {
       </button>
     })}
   </div>
-}
-
-function AgentPorts({id}:{id:string}) {
-  const links=useStore(s=>s.activeBoard()?.connections)
-  const left=portCount(links?.filter(e=>e.to===id).length ?? 0)
-  const right=portCount(links?.filter(e=>e.from===id).length ?? 0)
-  const refresh=useUpdateNodeInternals()
-  useEffect(()=>{refresh(id)},[id,left,right,refresh])
-  return <>{(['source','target'] as const).map(type=>{
-    const count=type==='source'?right:left
-    return Array.from({length:count},(_,n)=>{
-      const offset=Math.ceil(n/2)*(n%2?-1:1)
-      return <Handle key={type+n} type={type} id={type+'-'+n}
-        position={type==='source'?Position.Right:Position.Left}
-        aria-label={(type==='source'?'Connection output ':'Connection input ')+(n+1)}
-        style={{top:(50+offset*90/count)+'%',width:16,height:16}}/>
-    })
-  })}</>
 }

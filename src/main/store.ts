@@ -126,6 +126,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   ollamaUrl: 'http://localhost:11434',
   providerPaths: {},
   recentProjects: [],
+  quitOnClose:false,
   islandPinned: false,
   graphContextLimit: 6000
 }

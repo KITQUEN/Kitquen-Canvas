@@ -1,4 +1,4 @@
-# Kitquen Canvas 0.1.12 — prywatność i dane
+# Kitquen Canvas 0.1.16 — prywatność i dane
 
 Ten dokument opisuje działanie aplikacji desktopowej zbudowanej z kodu [KITQUEN/Kitquen-Canvas](https://github.com/KITQUEN/Kitquen-Canvas). Projekt utrzymuje [KITQUEN](https://github.com/KITQUEN). Ta wersja działa bez konta Canvas. Przycisk Kitquen ID nie uruchamia logowania.
 
@@ -31,3 +31,17 @@ Klucze zapisane w magazynie sekretów integracji są chronione przez systemowy m
 Pytania dotyczące kodu można zgłosić w [repozytorium projektu](https://github.com/KITQUEN/Kitquen-Canvas/issues). Zgłoszenia są publiczne. Nie dołączaj prywatnych danych, kluczy ani pełnego profilu aplikacji. GitHub opisuje przetwarzanie danych na swojej platformie w [oświadczeniu o prywatności](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 
 Opis dotyczy lokalnej wersji źródłowej. Jeśli organizacja wdraża Canvas, prowadzi własny serwer, zbiera dane lub przyjmuje prywatne zgłoszenia, powinna osobno opisać administratora, kontakt, cele, podstawy, odbiorców, okresy przechowywania oraz sposób realizacji praw użytkowników.
+
+## Multimedia, Grok i połączenia w pokojach
+
+Odtwarzacz czyta pliki lokalnie. Podczas rozmowy z Grokiem aplikacja przesyła do xAI bieżące polecenie, wybrany kontekst i obrazy oraz do 16 wcześniejszych wiadomości. Wysyła parametr store=false. Dostawca stosuje własne warunki przetwarzania danych. Zapisany klucz API chroni systemowe szyfrowanie Electron. Klucz przekazany w środowisku może być dostępny dla procesów potomnych.
+
+Połączenia z kartami dotyczą wszystkich obecnych i przyszłych członków pokoju podczas rozmów w tym pokoju. Odpowiedzi mogą zawierać dane odczytane z udostępnionego okna. Przed wysłaniem sprawdź odbiorców i dostawców modeli.
+
+Logowanie GitHub przez przeglądarkę używa kodu urządzenia. Canvas zapisuje token lokalnie w postaci zaszyfrowanej. Rozłączenie w aplikacji usuwa lokalny wpis. Autoryzację możesz odwołać również na GitHubie. Zewnętrzny program mcp-remote może przechowywać swoje tokeny poza folderem Canvas.
+
+Jednorazowa prośba o odczyt ekranu wymaga wyboru okna lub monitora, jeśli sesja nie ma już udostępnionego celu. Zgoda dotyczy jednego odczytu i nie daje prawa do sterowania. Zrzut lub opis kontrolek trafia do historii rozmowy i wybranego dostawcy. Prośby o dostęp do internetu podlegają ustawieniom zatwierdzania projektu.
+
+Po zamknięciu okna Canvas domyślnie działa w tle. Agenci oraz zaplanowane zadania mogą nadal korzystać z usług i powodować opłaty. Aby zakończyć pracę, wybierz Quit Kitquen Canvas z menu ikony w zasobniku lub włącz pełne zamykanie w Settings → Background.
+
+GitHub MCP używa odrębnej autoryzacji OAuth. Domyślnie żąda dostępu public_repo, opcjonalnie repo, w tym zapisu. Token jest szyfrowany na komputerze i udostępniany uruchomionym klientom Codex i Claude przez środowisko procesu. Włączaj połączenie tylko dla zaufanych sesji. Cofnięcie zgody w GitHubie unieważnia autoryzację. Inne usługi mogą korzystać z lokalnego magazynu mcp-remote.

@@ -26,6 +26,7 @@ export interface Toast {
 interface State {
   project: ProjectState | null
   sessions: Record<string, AgentSession>
+  marketSearch?:{tab:'apps'|'mcp';name:string}
   view: View
   explorerOpen: boolean
   providers: ProviderStatus[]

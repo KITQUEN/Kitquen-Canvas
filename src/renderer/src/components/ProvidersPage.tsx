@@ -27,7 +27,7 @@ export function ProvidersPage() {
         </button>
       </div>
       <div className="grid-cards">
-        {(['claude', 'codex', 'antigravity', 'gemini', 'ollama'] as ProviderId[]).map((id) => {
+        {(['claude', 'codex', 'antigravity', 'gemini', 'grok', 'ollama'] as ProviderId[]).map((id) => {
           const p = providers.find((x) => x.id === id)
           return p ? <ProviderPanel key={id} p={p} /> : <div key={id} className="panel hint">Detecting…</div>
         })}
@@ -41,6 +41,18 @@ function ProviderPanel({ p }: { p: ProviderStatus }) {
   const [url, setUrl] = useState(settings?.ollamaUrl ?? 'http://localhost:11434')
   const [test, setTest] = useState<string | null>(null)
 
+  const [apiKey,setApiKey]=useState('')
+  if(p.id==='grok')return <section className="panel col" aria-label="Grok">
+    <strong><ProviderIcon id="grok"/> Grok · xAI API</strong>
+    <p className="hint">{p.available?'Key configured · checked on first request':'API key required'} · Usage may cost credits. Chat context and images go to xAI.</p>
+    <input type="password" autoComplete="off" className="input" placeholder="xAI API key" value={apiKey} onChange={e=>setApiKey(e.target.value)}/>
+    <div className="row"><button className="btn" onClick={()=>void kq.invoke('shell:open-external','https://console.x.ai/')}>Open xAI</button>
+    <button className="btn primary" disabled={!apiKey.trim()&&!p.available} onClick={async()=>{
+      try{await kq.invoke('grok:key',apiKey.trim());setApiKey('');await refreshOne('grok');setTest(null)}
+      catch(e){setTest(String(e))}
+    }}>{apiKey.trim()?'Save encrypted key':'Remove saved key'}</button></div>{test}
+    <span className="hint">Also supports XAI_API_KEY. Canvas tools only, no native MCP.</span>
+  </section>
   const pickPath = async (): Promise<void> => {
     const f = await kq.invoke<string | null>('dialog:pick-file')
     if (!f) return

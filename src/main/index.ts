@@ -1,6 +1,12 @@
+import { answerAccess } from './access-request'
+import { previewLink } from './preview'
 import { checkUpdate, installUpdate } from './updates'
+import { githubMcp } from '@shared/mcp-auth'
+import { setSecret } from './marketplace'
+import { githubLogin, cancelLogin, canvasGitHubClientId } from './github-login'
 import { connections, connect, disconnect, assign } from './apps'
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell, nativeTheme, clipboard, protocol, session } from 'electron'
+import { installMedia, mediaPreview, releaseMedia } from './media'
+import { app, Tray, nativeImage, BrowserWindow, dialog, ipcMain, Menu, shell, nativeTheme, clipboard, protocol, session } from 'electron'
 import { saveCode, setToolOwner } from './tools'
 import { islandWindow, sizeIsland } from './island'
 import { startChecks, addCheck } from './schedule'
@@ -9,7 +15,8 @@ import { existsSync, statSync, mkdirSync } from 'node:fs'
 import type { AppSettings, Note, ProjectState, ProviderId, SendOptions, McpServerConfig, VoiceModelId } from '@shared/types'
 import { getSettings, loadNote, loadProject, saveNote, saveProject, updateSettings, newBoard, dataDir } from './store'
 import { listDir, readFileContent, unwatchFile, watchFile, watchProjectTree } from './files'
-import { ptyKill, ptyKillAll, ptyResize, ptyStart, ptyStatus, ptyWrite } from './pty'
+import { shutdownTerminals, ptyKill, ptyKillAll, ptyResize, ptyStart, ptyStatus, ptyWrite } from './pty'
+import { configureGrok } from './agents/grok'
 import { cliAdapters } from './agents/cli-adapters'
 import { detectOllama, probeOllama } from './agents/ollama'
 import { desktopSources, desktopStatus, revokeDesktop, shareDesktop } from './desktop'
@@ -19,7 +26,7 @@ import { getGraph, noteDetail, setVaults, getChunk, stopVault } from './vault/va
 import { setFlowProject, handoffText } from './flows'
 import { activity, broadcast } from './bus'
 import {
-  browserCommand, browserCreate, browserDestroy, browserLayout, browserNavigate, browserSelection, browserSnapshot, initBrowser, probeUrl, browserHideAll
+  closeBrowserCards, browserCommand, browserCreate, browserDestroy, browserLayout, browserNavigate, browserSelection, browserSnapshot, initBrowser, probeUrl, browserHideAll
 } from './browser'
 import {
   installCatalogSkill, installSkill, listSkills, removeSkill, setSkillEnabled, listMcp, mcpCatalog, mcpStatuses, removeMcp, saveMcp, testMcp, disconnectMcp, closeAllMcp
@@ -33,11 +40,27 @@ app.setName('Kitquen Canvas')
 if (process.platform === 'win32') app.setAppUserModelId('com.kitquen.canvas')
 nativeTheme.themeSource = 'dark'
 
-protocol.registerSchemesAsPrivileged([imageScheme(), modelScheme()])
+protocol.registerSchemesAsPrivileged([imageScheme(), modelScheme(), {scheme:'kqpreview',privileges:{standard:true,secure:true,stream:true,supportFetchAPI:true,corsEnabled:true}}, {scheme:'kqmedia',privileges:{standard:true,secure:true,stream:true,supportFetchAPI:true}}])
 let flushDone: ((r?: { ok: boolean; error?: string }) => void) | null = null
 let mainWindow: BrowserWindow | null = null
 let project: ProjectState | null = null
 const preloadPath = join(__dirname, '../preload/index.js')
+
+let tray:Tray|null=null
+let quitRequested=false
+function ensureTray():void{
+  if(tray)return
+  const icon=nativeImage.createFromPath(join(app.getAppPath(),'resources','icon.png')).resize({width:24,height:24})
+  const open=()=>handlers['window:focus-main']()
+  tray=new Tray(icon)
+  tray.setToolTip('Kitquen Canvas')
+  tray.on('click',open)
+  tray.setContextMenu(Menu.buildFromTemplate([
+    {label:'Open Kitquen Canvas',click:open},
+    {type:'separator'},
+    {label:'Quit Kitquen Canvas',click:()=>app.quit()}
+  ]))
+}
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -54,6 +77,11 @@ function createWindow(): void {
     webPreferences: { preload: preloadPath, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false }
   })
   setToolOwner(mainWindow)
+  mainWindow.webContents.on('context-menu',(event,params)=>{
+    if(!params.selectionText || !params.editFlags.canCopy || !mainWindow)return
+    event.preventDefault()
+    Menu.buildFromTemplate([{role:'copy',label:'Copy selection'}]).popup({window:mainWindow})
+  })
   Menu.setApplicationMenu(null)
   mainWindow.once('ready-to-show', () => mainWindow?.show())
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -64,7 +92,7 @@ function createWindow(): void {
   mainWindow.webContents.on('will-redirect', event => event.preventDefault())
   if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
   else void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
-  initBrowser(mainWindow)
+  initBrowser(mainWindow,()=>project)
   // Surface renderer warnings/errors in the main log (useful for support and dev).
   mainWindow.webContents.on('console-message', (e) => {
     const ev = e as unknown as { level: string | number; message: string; sourceId?: string; lineNumber?: number }
@@ -77,12 +105,20 @@ function createWindow(): void {
   mainWindow.on('close', (e) => {
     if (flushed || !mainWindow) return
     e.preventDefault()
+    if (flushDone) return
+    if(!quitRequested && !getSettings().quitOnClose){
+      ensureTray()
+      mainWindow.hide()
+      mainWindow.webContents.send('app:flush')
+      return
+    }
     let timer: NodeJS.Timeout | undefined
     const done = (r?: { ok: boolean; error?: string }): void => {
       if (flushed || !mainWindow) return
       clearTimeout(timer)
       flushDone = null
       if (r && !r.ok) {
+        mainWindow.show()
         // Something could not be saved: let the user decide instead of silently losing it.
         const choice = dialog.showMessageBoxSync(mainWindow, {
           type: 'warning',
@@ -93,19 +129,20 @@ function createWindow(): void {
           defaultId: 0,
           cancelId: 0
         })
-        if (choice === 0) return
+        if (choice === 0) {quitRequested=false;return}
       }
       flushed = true
       mainWindow.close()
     }
     flushDone = done
     console.log('[close] flushing renderer state')
+    if(mainWindow.webContents.isCrashed())return done()
     mainWindow.webContents.send('app:flush')
     timer = setTimeout(() => done(), 4000) // a hung renderer must not block closing forever
   })
   mainWindow.on('closed', () => {
     mainWindow = null
-    app.quit() // the pinned island must not keep the app alive
+    shutdown()
   })
 }
 
@@ -160,6 +197,7 @@ const handlers: Record<string, Handler> = {
     const r = await dialog.showOpenDialog(mainWindow!, { properties: ['openFile'] })
     return r.canceled ? null : r.filePaths[0]
   },
+  'window:close': () => mainWindow?.close(),
   'window:focus-main': () => {
     if (!mainWindow) return
     if (mainWindow.isMinimized()) mainWindow.restore()
@@ -219,12 +257,20 @@ const handlers: Record<string, Handler> = {
   'note:save': (projectId: string, note: Note) => saveNote(projectId, note),
   'app:flushed': (r?: { ok: boolean; error?: string }) => {
     console.log('[close] renderer flushed', r?.ok === false ? 'with errors: ' + r.error : '')
+    if(!flushDone && r?.ok===false && mainWindow){
+      handlers['window:focus-main']()
+      void dialog.showMessageBox(mainWindow,{type:'warning',message:'Could not save your changes.',detail:r.error})
+    }
     flushDone?.(r)
   },
 
   // files
   'fs:list': (dir: string) => listDir(dir),
-  'fs:read': (p: string) => readFileContent(p),
+  'fs:read': async (p: string) => {
+    const preview=await mediaPreview(project?.root,p).catch(()=>undefined)
+    return preview?{...await readFileContent(p),...preview}:readFileContent(p)
+  },
+  'media:release': releaseMedia,
   'fs:watch': (p: string) => watchFile(p),
   'fs:unwatch': (p: string) => unwatchFile(p),
   'fs:is-dir': (p: string) => existsSync(p) && statSync(p).isDirectory(),
@@ -237,9 +283,10 @@ const handlers: Record<string, Handler> = {
 
   // providers + sessions
   'providers:detect': async () => {
-    const res = await Promise.all([cliAdapters.claude.detect(), cliAdapters.codex.detect(), cliAdapters.antigravity.detect(), cliAdapters.gemini.detect(), detectOllama()])
+    const res = await Promise.all([cliAdapters.claude.detect(), cliAdapters.codex.detect(), cliAdapters.antigravity.detect(), cliAdapters.gemini.detect(), cliAdapters.grok.detect(), detectOllama()])
     return res
   },
+  'grok:key':configureGrok,
   'providers:detect-one': async (id: ProviderId) => (id === 'ollama' ? detectOllama() : cliAdapters[id].detect()),
   'ollama:test': () => probeOllama(),
   'session:create': async (p: { computerAccess?: boolean; provider: ProviderId; name: string; cwd: string; model: string }) => {
@@ -256,6 +303,7 @@ const handlers: Record<string, Handler> = {
     }
     return sessions.create({ ...p, projectId: project.id, mcpServers: [...(project.assignedMcp ?? [])] })
   },
+  'access:answer':answerAccess,
   'desktop:sources': () => desktopSources(),
   'desktop:status': (id:string) => desktopStatus(id),
   'desktop:share': (id:string,source:string) => shareDesktop(id,source,()=>!!project && sessions.get(id)?.projectId===project.id),
@@ -270,7 +318,7 @@ const handlers: Record<string, Handler> = {
   'room:add-chats': (id:string, add:Parameters<typeof addRoomChats>[2])=>addRoomChats(project,id,add),
   'room:update': (id: string, patch: Parameters<typeof updateRoom>[1]) => updateRoom(id, patch),
   'room:delete': (id: string) => deleteRoom(id),
-  'room:post': (id: string, text: string) => postToRoom(id, text),
+  'room:post': (id: string, text: string, context?:Parameters<typeof postToRoom>[2]) => postToRoom(id, text,context),
   'room:pause': (id: string) => pauseRoom(id),
   'room:resume': (id: string) => resumeRoom(id),
   'room:stop': (id: string) => stopRoom(id),
@@ -311,6 +359,7 @@ const handlers: Record<string, Handler> = {
   'vault:chunk': (p: string, heading?: string) => getChunk(p, heading),
 
   // browser
+  'browser:preview':(href:string)=>previewLink(project,href),
   'browser:create': (id: string, url: string) => browserCreate(id, url),
   'browser:navigate': (id: string, url: string) => browserNavigate(id, url),
   'browser:command': (id: string, cmd: Parameters<typeof browserCommand>[1]) => browserCommand(id, cmd),
@@ -321,6 +370,22 @@ const handlers: Record<string, Handler> = {
   'browser:hide-all': () => browserHideAll(),
   'browser:probe': (url: string) => probeUrl(url),
 
+  'github:configured':()=>!!(process.env.KITQUEN_GITHUB_CLIENT_ID||getSettings().githubClientId||canvasGitHubClientId),
+  'github:mcp-login':async (id:string,client:string,privateRepos:boolean)=>{
+    const current=()=>listMcp().find(c=>c.id===id)??mcpCatalog().find(c=>c.id===id)
+    const cfg=current()
+    if(!cfg||!githubMcp(cfg))throw Error('Use the official GitHub MCP endpoint.')
+    await githubLogin(code=>mainWindow?.webContents.send('github:code',code),client.trim()||getSettings().githubClientId||'',(token,clientId)=>{
+      const latest=current()
+      if(!latest||!githubMcp(latest)||latest.url!==cfg.url)throw Error('GitHub endpoint changed. Try again.')
+      if(!process.env.KITQUEN_GITHUB_CLIENT_ID)updateSettings({githubClientId:clientId})
+      setSecret('github-oauth:'+id+':token',token)
+      saveMcp({...latest,githubOAuth:true,browserAuth:false},{})
+    },privateRepos===true)
+    return testMcp(id)
+  },
+  'github:login':(client:string)=>githubLogin(code=>mainWindow?.webContents.send('github:code',code),client||getSettings().githubClientId||''),
+  'github:cancel':cancelLogin,
   'native:list': () => connections(project?.id),
   'native:connect': connect,
   'native:disconnect': disconnect,
@@ -376,6 +441,7 @@ if (!single) app.quit()
 else {
   app.on('second-instance', () => handlers['window:focus-main']())
   app.whenReady().then(() => {
+    installMedia(()=>project?.root)
     handleImageScheme()
     handleModelScheme()
     // Main window: microphone for voice input, clipboard and fullscreen. Everything else is denied.
@@ -392,14 +458,31 @@ else {
   })
 }
 
-app.on('window-all-closed', () => app.quit())
-app.on('before-quit', () => {
-  revokeDesktop()
-  closeWeb()
-  stopAllRooms()
-  pauseAllVoiceDownloads() // .part files stay; the download resumes later
-  void sessions.cancelAll()
-  ptyKillAll()
-  stopVault()
-  void closeAllMcp()
+// Only begin teardown after the save handshake and the user's decision on errors.
+let closing=false
+function shutdown():void {
+  if(closing || mainWindow)return
+  closing=true
+  tray?.destroy()
+  tray=null
+  project=null
+  const cleanup=[
+    cancelLogin, revokeDesktop, closeWeb, stopAllRooms, pauseAllVoiceDownloads,
+    ()=>sessions.cancelAll(), shutdownTerminals, stopVault, ()=>watchProjectTree(null),
+    closeBrowserCards, closeAllMcp, ()=>islandWindow()?.destroy()
+  ]
+  // A stalled external tool must not keep a windowless Canvas alive.
+  const deadline=setTimeout(()=>app.exit(0),4500)
+  deadline.unref()
+  void Promise.allSettled(cleanup.map(fn=>Promise.resolve().then(()=>fn()))).then(results=>{
+    for(const result of results) if(result.status==='rejected')console.warn('[shutdown]',result.reason)
+    app.quit()
+  })
+}
+app.on('window-all-closed',shutdown)
+app.on('before-quit',event=>{
+  if(!mainWindow || closing)return
+  event.preventDefault()
+  quitRequested=true
+  mainWindow.close()
 })

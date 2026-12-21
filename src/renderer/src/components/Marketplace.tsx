@@ -1,6 +1,7 @@
+import { githubMcp, remoteEndpoint } from '@shared/mcp-auth'
 import { apps, type Connection } from '@shared/apps'
 import { collections } from '@shared/collections'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Component, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle, CheckCircle2, Database, Download, FolderOpen, Globe, HardDrive, Loader2, Pencil, Plug, Plus, Power, RefreshCw, Search, Server, Sparkles, ChevronLeft, ChevronRight, Ellipsis, Trash2, Unplug, Wrench, X
 } from 'lucide-react'
@@ -47,17 +48,34 @@ export function McpLogo({ cfg, size = 17 }: { cfg: Pick<McpServerConfig, 'id' | 
   )
 }
 
-export function Marketplace() {
+export class Marketplace extends Component {
+  state={failed:false}
+  static getDerivedStateFromError(){return {failed:true}}
+  render(){
+    if(!this.state.failed)return <MarketplaceContent/>
+    return <section className="page market" role="alert">
+      <h1>Marketplace</h1>
+      <p>The catalog could not be displayed. Your workspace is still open.</p>
+      <div className="row">
+        <button className="btn primary" onClick={()=>this.setState({failed:false})}>Try again</button>
+        <button className="btn" onClick={()=>useStore.setState({view:'canvas'})}>Back to Canvas</button>
+      </div>
+    </section>
+  }
+}
+
+function MarketplaceContent() {
   const skills = useStore((s) => s.skills)
   const mcp = useStore((s) => s.mcp)
   const mcpStatus = useStore((s) => s.mcpStatus)
-  const [tab, setTab] = useState<Tab>('apps')
+  const [tab, setTab] = useState<Tab>(()=>useStore.getState().marketSearch?.tab??'apps')
   const [catalog, setCatalog] = useState<McpServerConfig[]>([])
-  const [q, setQ] = useState('')
+  const [q, setQ] = useState(()=>useStore.getState().marketSearch?.name??'')
   const [detail, setDetail] = useState<Entry | null>(null)
   const [editing, setEditing] = useState<{ cfg: McpServerConfig; isNew: boolean } | null>(null)
 
   useEffect(() => {
+    useStore.setState({marketSearch:undefined})
     void refreshMarketplace()
     void kq.invoke<McpServerConfig[]>('mcp:catalog').then(setCatalog)
     return kq.on('mcp:status', (s: McpStatus[]) => useStore.setState({ mcpStatus: s }))
@@ -128,10 +146,29 @@ export function Marketplace() {
     setSection('')
     requestAnimationFrame(()=>page.current?.scrollTo(0,previousScroll.current))
   }
+  const [connecting,setConnecting]=useState<string[]>([])
+  async function addServer(cfg:McpServerConfig){
+    if(githubMcp(cfg)){setDetail({type:'mcp',cfg,configured:false});return}
+    if(cfg.command!=='npx'||cfg.args?.[1]!=='mcp-remote@0.18.3'||!cfg.args[2]?.startsWith('https://')||cfg.envKeys?.length){
+      setEditing({cfg,isNew:true});return
+    }
+    if(connecting.includes(cfg.id))return
+    setConnecting(old=>[...old,cfg.id])
+    const toast=useStore.getState().toast
+    toast('Connecting to '+cfg.name+' · Complete sign-in in your browser if prompted.')
+    try{
+      await kq.invoke('mcp:save',{...cfg,browserAuth:true},{})
+      const st=await kq.invoke<McpStatus>('mcp:test',cfg.id)
+      await refreshMarketplace()
+      if(st.state!=='connected'){setDetail({type:'mcp',cfg,configured:true});throw Error(st.error||'Connection failed')}
+      toast(cfg.name+' connected · '+st.tools.length+' tools')
+    }catch(e){toast(errText(e),'error')}
+    finally{setConnecting(old=>old.filter(id=>id!==cfg.id))}
+  }
   const rows = (items:Entry[]) => <div className="catalog-list">
     {items.map(e=><EntryCard key={e.type+':'+(e.type==='skill'?e.skill.id:e.cfg.id)} entry={e}
       status={e.type==='mcp'?statusOf(e.cfg.id):undefined} onOpen={()=>setDetail(e)}
-      onAdd={()=>e.type==='mcp' ? setEditing({cfg:e.cfg,isNew:true}) : setDetail(e)}/>)}
+      onAdd={()=>e.type==='mcp' ? void addServer(e.cfg) : setDetail(e)}/>)}
   </div>
   const visible = section ? groups.get(section) ?? [] : entries
   return (
@@ -155,12 +192,13 @@ export function Marketplace() {
           </button>
         </div>
       </div>
+      {connecting.length>0&&<p role="status">Connecting · {connecting.join(", ")} · Check your browser</p>}
       <div className="tabs" role="tablist">
         {([['apps','Apps'],['mcp','MCP · '+catalog.length],['skills','Skills'],['installed','Installed']] as [Tab,string][]).map(([id,label])=>(
           <button key={id} role="tab" className="tab" aria-selected={tab===id} onClick={()=>{setTab(id);setSection('');setQ('')}}>{label}</button>
         ))}
       </div>
-      <p className="muted">{{apps:'Native API integrations · Choose which sessions can use each app.',mcp:'External tool servers using Model Context Protocol.',skills:'Reusable instructions for your agents.',installed:'Connected apps, configured servers and installed skills.'}[tab]}</p>
+      <p className="muted">{{apps:'Native API integrations · Choose which sessions can use each app.',mcp:'For catalog browser connections, + starts npx mcp-remote and opens provider sign-in when required. Check the service details before connecting.',skills:'Reusable instructions for your agents.',installed:'Connected apps, configured servers and installed skills.'}[tab]}</p>
       {(tab==='apps' || tab==='installed') && <NativeApps catalog={catalog} query={q} installed={tab==='installed'}/>}
       {tab==='apps' ? null : grouped && !section ? Array.from(groups,([title,items])=>(
         <section className="catalog-section" key={title}>
@@ -174,7 +212,7 @@ export function Marketplace() {
       </section>}
       </div>
       {live && (
-        <DetailDrawer
+        <DetailDrawer key={live.type==='mcp'?live.cfg.id:live.skill.id}
           entry={live}
           status={live.type === 'mcp' ? statusOf(live.cfg.id) : undefined}
           onClose={() => setDetail(null)}
@@ -385,6 +423,37 @@ function McpDetail({ cfg, configured, status, onEdit }: { cfg: McpServerConfig; 
   const providers = useStore((s) => s.providers)
   const [busy, setBusy] = useState(false)
   const isDefault = project?.assignedMcp.includes(cfg.id) ?? false
+  const github=githubMcp(cfg)
+  const remote=remoteEndpoint(cfg)
+  const [code,setCode]=useState('')
+  const [hasClient,setHasClient]=useState(true)
+  const [client,setClient]=useState(cfg.oauthClientId??'')
+  const [privateRepos,setPrivate]=useState(false)
+  const [loginError,setLoginError]=useState('')
+  useEffect(()=>{
+    if(!github)return
+    void kq.invoke<boolean>('github:configured').then(setHasClient)
+    const off=kq.on('github:code',(code:string)=>setCode(code))
+    return ()=>{off();void kq.invoke('github:cancel')}
+  },[github,cfg.id])
+  async function signIn(){
+    if(busy)return
+    setBusy(true);setLoginError('')
+    try{
+      let result:McpStatus
+      if(github){
+        result=await kq.invoke<McpStatus>('github:mcp-login',cfg.id,client,privateRepos)
+        setHasClient(true)
+      }else{
+        await kq.invoke('mcp:save',{...cfg,browserAuth:true,oauthClientId:client.trim()}, {})
+        result=await kq.invoke<McpStatus>('mcp:test',cfg.id)
+      }
+      await refreshMarketplace()
+      if(result.state!=='connected')throw Error(result.error||'Sign-in failed')
+      useStore.getState().toast(cfg.name+' connected · '+result.tools.length+' tools')
+    }catch(e){setLoginError(errText(e))}
+    finally{setCode('');setBusy(false)}
+  }
 
   const test = async (): Promise<void> => {
     setBusy(true)
@@ -425,13 +494,40 @@ function McpDetail({ cfg, configured, status, onEdit }: { cfg: McpServerConfig; 
         </div>
         {configured && <StatePill entry={{ type: 'mcp', cfg, configured }} status={status} />}
       </div>
-      <p>{cfg.description}</p>
+      <p>{github?'Connect to GitHub repositories, issues and pull requests.':cfg.description}</p>
+      {(github||remote)&&<section className="panel col">
+        <h4>Browser sign-in</h4>
+        {github?<>
+          {!hasClient&&<>
+            <p className="hint">One-time setup · Register an OAuth App with Device Flow enabled. Use the public Client ID only.</p>
+            <button className="btn sm" onClick={()=>void kq.invoke('shell:open-external','https://github.com/settings/applications/new?name=Kitquen%20Canvas&url=https%3A%2F%2Fgithub.com%2FKITQUEN%2FKitquen-Canvas&callback_url=http%3A%2F%2F127.0.0.1%2F')}>Register on GitHub ↗</button>
+            <input className="input" placeholder="Public Client ID" value={client} onChange={e=>setClient(e.target.value.trim())}/>
+          </>}
+          <label className="row"><input type="checkbox" checked={privateRepos} disabled={busy} onChange={e=>setPrivate(e.target.checked)}/>Include private repositories (repo)</label>
+          <span className="hint">Requests read and write access to {privateRepos?'public and private':'public'} repositories. Only assign trusted agents.</span>
+          {code&&<strong className="selectable-text">Enter this code on GitHub: {code}</strong>}
+        </>:<>
+          <span className="hint">Connect via npx mcp-remote. Your browser opens if the service requests OAuth. Public servers may connect directly.</span>
+          <details><summary>Registered OAuth client (optional)</summary>
+            <input className="input" placeholder="Public Client ID" value={client} onChange={e=>setClient(e.target.value)}/>
+          </details>
+        </>}
+        <button className="btn primary" disabled={busy||(github&&!hasClient&&!client)} onClick={()=>void signIn()}>
+          {busy?'Connecting…':github?'Sign in with GitHub':'Connect in browser'}
+        </button>
+        {github&&busy&&<button className="btn sm" onClick={()=>void kq.invoke('github:cancel')}>Cancel</button>}
+        {github&&cfg.githubOAuth&&!busy&&<button className="btn sm" onClick={async()=>{
+          await kq.invoke('mcp:save',{...cfg,githubOAuth:false},{})
+          await refreshMarketplace()
+        }}>Forget OAuth sign-in on this PC</button>}
+        {loginError&&<span role="alert" className="banner red">{loginError}</span>}
+      </section>}
       {cfg.reference && <div><button className="btn sm ghost" onClick={()=>void kq.invoke('shell:open-external',cfg.reference)}>View source ↗</button></div>}
       {cfg.args?.[1]?.startsWith('mcp-remote@') && <p className="hint">Requires Node.js. The first connection runs mcp-remote via npx and may open your browser for sign-in. Check the service address before granting access.</p>}
       <div className="cmd-preview" aria-label="What Kitquen will run">
         <span className="muted">{cfg.transport === 'stdio' ? 'Runs locally:' : `Connects over ${cfg.transport.toUpperCase()} to:`}</span>
         <code>{cfg.transport === 'stdio' ? [cfg.command, ...(cfg.args ?? [])].join(' ') : cfg.url}</code>
-        {(cfg.envKeys?.length ?? 0) > 0 && (
+        {!cfg.githubOAuth && !cfg.browserAuth && (cfg.envKeys?.length ?? 0) > 0 && (
           <span className="muted">
             Environment: {cfg.envKeys!.map((k) => (cfg.secretKeys?.includes(k) ? `${k} (stored)` : `${k} (not set)`)).join(', ')}
           </span>
@@ -440,7 +536,7 @@ function McpDetail({ cfg, configured, status, onEdit }: { cfg: McpServerConfig; 
       <div className="row wrap">
         {!configured && (
           <button className="btn sm primary" onClick={() => onEdit({ ...cfg }, true)}>
-            <Plus size={14} /> Configure…
+            <Plus size={14} /> {github?'Use token instead':'Configure…'}
           </button>
         )}
         {configured && (
@@ -540,8 +636,13 @@ function McpForm({ initial, isNew, onClose, onSaved }: { initial: McpServerConfi
       const secrets: Record<string, string> = {}
       for (const e of env) if (e.key.trim() && e.value) secrets[e.key.trim()] = e.value
       const id = isNew ? (initial.source === 'catalog' ? initial.id : '') : cfg.id
-      const saved = await kq.invoke<McpServerConfig>('mcp:save', { ...cfg, id, args: cfg.transport === 'stdio' ? splitArgs(args) : [], envKeys }, secrets)
+      const useBrowser=!!remoteEndpoint(cfg)&&cfg.browserAuth&&!Object.keys(secrets).length
+      const saved = await kq.invoke<McpServerConfig>('mcp:save', { ...cfg, browserAuth:useBrowser, id, args: cfg.transport === 'stdio' ? splitArgs(args) : [], envKeys }, secrets)
       await refreshMarketplace()
+      if(githubMcp(saved)&&!saved.githubOAuth&&!saved.secretKeys?.length){
+        onSaved(saved)
+        return
+      }
       const st = await kq.invoke<McpStatus>('mcp:test', saved.id)
       useStore.getState().toast(st.state === 'connected' ? `${saved.name}: connected, ${st.tools.length} tools` : `${saved.name}: ${st.error}`, st.state === 'connected' ? 'info' : 'error')
       onSaved(saved)
@@ -588,6 +689,10 @@ function McpForm({ initial, isNew, onClose, onSaved }: { initial: McpServerConfi
               <input className="input mono" placeholder="https://example.com/mcp" value={cfg.url ?? ''} onChange={(e) => setCfg({ ...cfg, url: e.target.value })} />
             </label>
           )}
+          {cfg.transport!=='stdio'&&remoteEndpoint(cfg)&&<label className="row">
+            <input type="checkbox" checked={!!cfg.browserAuth} onChange={e=>setCfg({...cfg,browserAuth:e.target.checked})}/>
+            Sign in via browser using npx mcp-remote (OAuth)
+          </label>}
           <div className="field">
             Environment variables / secrets
             <span className="muted small">Values are encrypted with Windows DPAPI and never written to project files. Leave a value empty to keep the stored one.</span>
@@ -643,6 +748,21 @@ function NativeApps({catalog,query,installed}:{catalog:McpServerConfig[];query:s
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState('')
   const connection = connections.find(c=>c.id===current?.id)
+  const [code,setCode]=useState('')
+  const [client,setClient]=useState('')
+  const [configured,setConfigured]=useState(true)
+  useEffect(()=>{
+    if(current?.id!=='github' || connection)return
+    void kq.invoke<boolean>('github:configured').then(setConfigured).catch(e=>setError(errText(e)))
+    const off=kq.on('github:code',(code:string)=>setCode(code))
+    return ()=>{off();void kq.invoke('github:cancel').catch(()=>{})}
+  },[current?.id,!!connection])
+  async function login(){
+    setBusy(true);setError('')
+    try{await kq.invoke('github:login',client);await refresh()}
+    catch(e){setError(errText(e))}
+    finally{setBusy(false);setCode('')}
+  }
   const refresh = async()=>setConnections(await kq.invoke<Connection[]>('native:list'))
   useEffect(()=>{select(undefined);void refresh().catch(e=>setError(errText(e)))},[project?.id,installed])
   async function change(action:string,...args:unknown[]) {
@@ -688,7 +808,13 @@ function NativeApps({catalog,query,installed}:{catalog:McpServerConfig[];query:s
           <div>{current.description}. Requests follow the project approval settings.</div>
           {current.example.operation==='generate' && <span className="muted">Your provider may charge credits for generation.</span>}
           {!connection ? <>
-            <label>{current.credential}<input className="input" style={{width:'100%',marginTop:7}} name="token" autoFocus autoComplete="off" type="password" required minLength={8}/></label>
+            {current.id==='github' && <div className="col">
+              {!configured&&<label>GitHub OAuth app client ID · Device Flow enabled<input className="input" placeholder="Public client ID" value={client} onChange={e=>setClient(e.target.value)}/></label>}
+              {code&&<strong className="selectable-text">Enter this code on GitHub: {code}</strong>}
+              <button type="button" className="btn" disabled={!busy&&!configured&&!client.trim()} onClick={()=>busy?void kq.invoke('github:cancel'):void login()}>{busy?'Cancel sign-in':'Sign in with GitHub'}</button>
+              <span className="hint">Public issues only · or enter a personal token below</span>
+            </div>}
+            <label>{current.credential}<input className="input" style={{width:'100%',marginTop:7}} name="token" disabled={busy} autoFocus autoComplete="off" type="password" required minLength={8}/></label>
             <span className="muted">Encrypted on this computer. Credentials are checked on first use.</span>
           </> : <>
             <strong>Session access {project && '· '+project.name}</strong>

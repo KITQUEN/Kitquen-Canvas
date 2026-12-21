@@ -1,7 +1,7 @@
 import type { AgentSession, ProviderId, RoomMember } from './types'
 
 export const roomProviders:Record<ProviderId,string> = {
-  codex:'Codex', claude:'Claude', antigravity:'Antigravity', gemini:'Gemini', ollama:'Ollama'
+  codex:'Codex', claude:'Claude', antigravity:'Antigravity', gemini:'Gemini', grok:'Grok', ollama:'Ollama'
 }
 export type NewChat={provider:ProviderId;model:string}
 export type RoomAdditions={create:NewChat[];existing:string[]}
