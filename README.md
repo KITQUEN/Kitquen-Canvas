@@ -6,7 +6,11 @@ A desktop workspace for agent sessions, notes, terminals and browser cards. Buil
 
 Canvas can run programs and edit files with your Windows account. Start with a test folder and manual approval. Check [security and permission limits](SECURITY.md) before connecting agents.
 
-**Availability of Flow** — Kitquen Flow is a separate voice studio currently in private development. Its source code, models and features are excluded from this public release.
+## Kitquen Flow
+
+Flow is a local audio studio inside the private edition of Canvas. It turns text into speech, transcribes recordings and translates text. You can save voice profiles, generate music and sound effects with Scendet, and play or export WAV files from the recording library. The `@Flow` command brings these tools into agent conversations.
+
+**Public release is on hold for security reasons.** Voice samples and recordings can contain sensitive personal information. Before releasing Flow, we want to review how these files are stored and how agents can access them. The public edition of Canvas excludes Flow, its source code and its models. There is no announced release date.
 
 ## Getting started
 
