@@ -119,12 +119,12 @@ export const VOICE_MODEL_INFO: Record<VoiceModelId, { label: string; mb: number;
 
 export const VOICE_LANGUAGES: [string, string][] = [
   ['auto', 'Detect automatically'],
-  ['pl', 'Polski'],
+  ['pl', 'Polish'],
   ['en', 'English'],
-  ['de', 'Deutsch'],
-  ['uk', 'Українська'],
-  ['es', 'Español'],
-  ['fr', 'Français']
+  ['de', 'German'],
+  ['uk', 'Ukrainian'],
+  ['es', 'Spanish'],
+  ['fr', 'French']
 ]
 
 export function fmtBytes(n: number): string {

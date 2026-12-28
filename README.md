@@ -2,7 +2,7 @@
 
 A desktop workspace for agent sessions, notes, terminals and browser cards. Built with Electron, React and TypeScript for Windows x64.
 
-**0.1.23 · Windows x64 · [Download installer](https://github.com/KITQUEN/Kitquen-Canvas/releases/download/v0.1.23/Kitquen-Canvas-Setup-0.1.23-x64.exe)** — [Build locally](#development) · [Apache 2.0](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Prywatność](docs/PRIVACY-PL.md) · [Warunki](docs/TERMS-PL.md)
+**0.1.23 · Windows x64 · [Download installer](https://github.com/KITQUEN/Kitquen-Canvas/releases/download/v0.1.23/Kitquen-Canvas-Setup-0.1.23-x64.exe)** — [Build locally](#development) · [Apache 2.0](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Privacy](docs/PRIVACY.md) · [Terms](docs/TERMS.md)
 
 Canvas can run programs and edit files with your Windows account. Start with a test folder and manual approval. Check [security and permission limits](SECURITY.md) before connecting agents.
 

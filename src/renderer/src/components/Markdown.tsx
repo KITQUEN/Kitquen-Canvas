@@ -1,5 +1,6 @@
 import { useStore } from '../store'
 import { memo, useMemo } from 'react'
+import {localMarkdownImage} from '@shared/markdown-image'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import hljs from 'highlight.js/lib/common'
@@ -66,6 +67,11 @@ export const Markdown = memo(function Markdown({
         remarkPlugins={[remarkGfm]}
         urlTransform={(u) => u}
         components={{
+          img({ src, alt }) {
+            const local = localMarkdownImage(src)
+            if (!local) return <span>[Remote image blocked: {alt || src || 'missing source'}]</span>
+            return <img src={local} alt={alt ?? ''} />
+          },
           pre({node,children}) {
             const code=node?.children[0]
             const raw=code?.type==='element' && code.children[0]?.type==='text' ? code.children[0].value.replace(/\n$/,'') : ''
